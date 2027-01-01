@@ -29,6 +29,6 @@ Compress-Archive $files "dist\$name.zip"
 & $iscc /Qp "/DVersion=$version" "/DFiles=$files" installer\deadwax.iss
 if ($LASTEXITCODE) { throw 'The installer could not be made.' }
 Push-Location dist
-Get-ChildItem "Deadwax-$version-*" -Include *.exe, *.zip -Recurse | Get-FileHash | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Join-String -Separator "`n" -OutputSuffix "`n" | Set-Content SHA256SUMS.txt -NoNewline
+Get-ChildItem "Deadwax-$version-*" -Include *.exe, *.zip -Recurse | Get-FileHash | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | ForEach-Object { "$_`n" } | Set-Content SHA256SUMS.txt -NoNewline
 Get-Content SHA256SUMS.txt; Get-ChildItem | Select-Object Name, Length
 Pop-Location
