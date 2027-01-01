@@ -1,0 +1,735 @@
+import { Look, Icons, Icon, Btn, Pill, Level, Slider, Switch, Song } from "parts.slint";
+import { Lib, Card, Item, Day, Grey, LibraryPage, ListPage, ArtistPage, Layers } from "pages.slint";
+import { Spot, SpotItem, SpotRow, SpotifyPage } from "spotify.slint";
+import { Cast, Ep, Chapter, PodcastsTab, BooksTab, ShowPage } from "shows.slint";
+import { Now, Line, Deck, FullView, MiniView } from "deck.slint";
+import { Prefs, SettingsPage } from "settings.slint";
+import "fonts/rs-narrow.ttf";
+import "fonts/rs-wide.ttf";
+import "fonts/rs-title.ttf";
+import "fonts/rs-text-400.ttf";
+import "fonts/rs-text-500.ttf";
+import "fonts/rs-text-600.ttf";
+
+export { Look, Lib, Card, Item, Day, Song, Now, Line, Prefs, Cast, Ep, Chapter, Spot, SpotItem, SpotRow }
+
+export struct Rec {
+    key: string,
+    title: string,
+    artist: string,
+    // Title in capitals, broken to fill an open card; k is its size as a share of the card.
+    lines: [string],
+    k: float,
+    title-len: length,
+    spine-len: length,
+    line: string,
+    meta: string,
+    video: bool,
+    songs: int,
+    has-cover: bool,
+    strip: image,
+    cut: float,
+    tint: color,
+    live: bool,
+}
+
+export struct Hit {
+    title: string,
+    sub: string,
+    thumb: image,
+    tint: color, web: bool }
+
+// One record on the shelf. `open` runs from 0 (a spine) to 1 (a full card).
+component Spine inherits Rectangle {
+    in property <Rec> r;
+    in property <image> big;
+    in property <float> open;
+    in property <length> square;
+    in property <bool> playing;
+    out property <bool> hover: touch.has-hover;
+    callback tapped();
+    callback opened();
+    callback warm();
+    callback menu(length, length);
+    property <length> tall: Math.max(root.height, 600px);
+    property <length> side: root.tall + (root.square - root.tall) * root.open;
+    property <float> mid: r.cut + (0.5 - r.cut) * root.open;
+    clip: root.open > 0;
+    background: #111113;
+    accessible-role: button;
+    accessible-label: r.title + ", " + r.artist;
+    accessible-expanded: root.open > 0.5;
+    accessible-action-default => { root.tapped(); }
+
+    // Closed, or its full picture is still loading: one ready-made picture, shading and all.
+    // `big` is read first on purpose: a closed spine that never looks at it would keep its last cover alive.
+    if root.big.width == 0 || root.open == 0: Image {
+        source: r.strip;
+        x: (parent.width - self.width) / 2; y: 0; width: 60px; height: 100%;
+        image-fit: fill;
+    }
+    if root.open == 0 && root.hover: Rectangle { background: #ffffff16; }
+    if root.open > 0 && !r.has-cover: Rectangle { background: r.tint; }
+    if root.open > 0 && root.big.width > 0: Image {
+        source: root.big;
+        width: root.side; height: root.side;
+        x: parent.width / 2 - root.mid * root.side; y: 0;
+        image-fit: fill;
+    }
+    if root.open > 0 && root.open < 1: Rectangle { background: black.with-alpha(0.2 * (1 - root.open)); }
+    if root.open > 0 && root.open < 1: Rectangle {
+        property <float> a: 1 - root.open;
+        background: @linear-gradient(0deg, black.with-alpha(0.84 * self.a) 0%, black.with-alpha(0.84 * self.a) 100% * (40px / root.height),
+            black.with-alpha(0.66 * self.a) 100% * (r.spine-len / root.height), black.with-alpha(0) 100% * ((r.spine-len + 130px) / root.height));
+    }
+    Rectangle {
+        width: root.height - 78px; height: 60px;
+        x: 30px - self.width / 2;
+        y: root.height - 22px - self.width / 2 - 30px;
+        transform-rotation: -90deg;
+        opacity: Math.max(0, 1 - root.open * 4);
+        visible: self.opacity > 0;
+        name := Text {
+            x: 0; height: 100%;
+            width: Math.min(r.title-len + 2px, parent.width);
+            text: r.title.to-uppercase();
+            font-family: "Rs Narrow"; font-size: 40px; color: white;
+            vertical-alignment: center; overflow: elide; wrap: no-wrap;
+        }
+        Text {
+            x: name.width + 14px; height: 100%;
+            width: Math.max(0px, parent.width - self.x);
+            text: r.artist;
+            font-family: "Rs Text Semi"; font-size: 13px; color: white;
+            vertical-alignment: center; overflow: elide; wrap: no-wrap;
+        }
+    }
+    if r.live && root.open < 0.3: Level { x: 22px; y: 20px; moving: root.playing; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.tapped(); }
+        double-clicked => { root.opened(); }
+        pointer-event(e) => { if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+        changed has-hover => { if (self.has-hover) { root.warm(); } }
+    }
+}
+
+component SongRow {
+    in property <Song> s;
+    in property <bool> playing;
+    callback play();
+    callback like();
+    callback queue();
+    height: 56px;
+    accessible-role: button;
+    accessible-label: s.title + ", " + s.len;
+    accessible-action-default => { root.play(); }
+    property <bool> hot: touch.has-hover || heart.hover || add.hover || more.hover;
+    Rectangle { x: -12px; width: parent.width + 24px; border-radius: 2px; background: root.hot ? #141416 : transparent; }
+    touch := TouchArea {
+        mouse-cursor: pointer; clicked => { root.play(); }
+        pointer-event(e) => { if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { Lib.song-menu(s.id, -1, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+    }
+    if !s.live: Text { x: 0; text: s.no; color: Look.grey; font-size: 14px; }
+    if s.live: Level { x: 0; moving: root.playing; }
+    Text {
+        x: 68px; width: parent.width * 0.44;
+        text: s.title; overflow: elide;
+        font-family: "Rs Text Medium"; font-size: 15px;
+        color: s.live ? Look.accent : white;
+    }
+    if root.width > 620px: Text { x: parent.width * 0.54; text: s.plays; color: Look.grey; font-size: 14px; }
+    add := Btn {
+        x: parent.width - 188px;
+        opacity: root.hot ? 1 : 0;
+        label: "Add " + s.title + " to queue"; icon: Icons.plus; glyph: 18px; tint: Look.grey;
+        clicked => { root.queue(); }
+    }
+    heart := Btn {
+        x: parent.width - 144px;
+        opacity: s.liked || root.hot ? 1 : 0;
+        label: s.liked ? "Unlike " + s.title : "Like " + s.title;
+        icon: Icons.heart; glyph: 18px; solid: s.liked; tint: s.liked ? Look.accent : Look.grey;
+        clicked => { root.like(); }
+    }
+    more := Btn {
+        x: parent.width - 100px; opacity: root.hot ? 1 : 0; label: "More for " + s.title; icon: Icons.more; glyph: 18px; weight: 3.4; tint: Look.grey;
+        clicked => { Lib.song-menu(s.id, -1, self.absolute-position.x, self.absolute-position.y + 40px); }
+    }
+    Text { x: parent.width - self.width; text: s.len; color: Look.grey; font-size: 14px; }
+}
+
+component Logo {
+    width: 30px; height: 26px;
+    Rectangle { x: 1px; y: 1px; width: 5px; height: 24px; border-radius: 2.5px; background: white; }
+    Rectangle { x: 8.5px; y: 1px; width: 13px; height: 24px; border-radius: 4px; background: white; }
+    Rectangle { x: 24px; y: 1px; width: 5px; height: 24px; border-radius: 2.5px; background: white; }
+}
+
+export component App inherits Window {
+    icon: @image-url("deadwax.png");
+    title: root.now.title == "" ? "Deadwax" : root.now.title + " · " + root.now.artist;
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    min-width: Now.mini ? 300px : 760px;
+    min-height: Now.mini ? 110px : 560px;
+    always-on-top: Now.mini;
+    background: black;
+    no-frame: true;
+    resize-border-width: root.maximized ? 0px : 6px;
+    default-font-family: "Rs Text Regular";
+    default-font-size: 14px;
+
+    in property <[Rec]> recs;
+    in property <int> count: recs.length;
+    in-out property <int> sel;
+    in-out property <int> prev-sel;
+    in property <image> big;
+    in property <image> big-prev;
+    in property <[Song]> songs;
+    in-out property <bool> page;
+    // "home" (shelf and record pages), "library", "list", "artist" or "settings".
+    in-out property <string> view: "home";
+    property <bool> settings: root.view == "settings";
+    property <bool> away: root.view != "home";
+    in property <bool> can-back;
+    in property <bool> light;
+    in property <[string]> folders;
+
+    in-out property <Song> now <=> Now.song;
+    in-out property <bool> has-now <=> Now.has;
+    in-out property <bool> now-cover <=> Now.cover;
+    in-out property <bool> lossless <=> Now.lossless;
+    in-out property <image> art <=> Now.art;
+    in property <image> art-old;
+    in-out property <bool> art-flip;
+    in property <int> now-rec: -1;
+    in-out property <bool> playing <=> Now.playing;
+    in-out property <float> pos <=> Now.pos;
+    in-out property <string> at <=> Now.at;
+    in-out property <string> left <=> Now.left;
+    in-out property <float> volume <=> Now.volume;
+    in-out property <bool> muted <=> Now.muted;
+    in-out property <bool> shuffle <=> Now.shuffle;
+    in-out property <bool> repeat <=> Now.repeat;
+    in-out property <[Song]> queue <=> Now.queue;
+    in-out property <[Song]> later <=> Now.later;
+    in-out property <string> later-from <=> Now.later-from;
+    in-out property <string> note <=> Now.note;
+    in property <bool> scanning;
+    in property <string> scan-text;
+    in property <bool> ready;
+
+    in-out property <bool> searching;
+    in property <[Hit]> hits;
+    in-out property <int> hit;
+
+    // The shelf only ever builds the spines you can see.
+    out property <int> first: Math.max(0, Math.floor((stage.scroll - stage.ow) / 64px) - 1);
+    out property <int> slots: Math.min(root.count, Math.ceil((stage.width + stage.ow) / 64px) + 4);
+    changed first => { root.showing(root.first, root.slots); }
+    changed slots => { root.showing(root.first, root.slots); }
+    out property <length> spine-height: stage.sh;
+    changed spine-height => { root.showing(root.first, root.slots); }
+
+    callback showing(int, int);
+    callback warm(int);
+    callback pick(int);
+    callback play-rec(int);
+    callback play-song(int, int);
+    callback enqueue(int);
+    callback set-light(bool);
+    callback add-folder();
+    callback use-music();
+    callback search(string);
+    // True when the search box can close.
+    callback take(int) -> bool;
+    callback remove(int);
+
+    in-out property <color> accent: white;
+    animate accent { duration: Look.calm ? 0ms : 300ms; easing: ease-out; }
+    changed accent => { Look.accent = root.accent; }
+
+    property <bool> flip;
+    property <float> flip-run: root.flip ? 1 : 0;
+    animate flip-run { duration: Look.calm ? 0ms : 360ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+    // 0 to 1 while one card closes and the next opens.
+    property <float> t: root.flip ? root.flip-run : 1 - root.flip-run;
+    // 0 on the shelf, 1 on a record's page. Back simply runs it the other way.
+    property <float> p: root.page ? 1 : 0;
+    animate p { duration: Look.calm ? 0ms : 380ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+    property <bool> narrow: root.width < 960px;
+    property <float> full-p: Now.full != "" ? 1 : 0;
+    animate full-p { duration: Look.calm ? 0ms : 240ms; easing: ease-out; }
+    // Nothing behind the full view or in the mini player needs drawing.
+    property <bool> behind: root.full-p < 1 && !Now.mini;
+    property <length> side-w: root.narrow || !root.has-now ? 0px : 340px;
+    property <bool> now-here: root.has-now && root.now-rec == root.sel;
+    // How far the playing record's picture has spread across page and player.
+    property <float> join: root.now-here && !root.narrow && !root.away ? 1 : 0;
+    animate join { duration: Look.calm ? 0ms : 360ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+    property <float> j: root.away ? 0 : root.join * root.p;
+
+    public function choose(i: int) {
+        if (i < 0 || i >= root.count || i == root.sel) { return; }
+        root.prev-sel = root.sel;
+        root.sel = i;
+        root.flip = !root.flip;
+        root.pick(i);
+        root.reveal();
+    }
+    public function reveal() {
+        stage.scroll = Math.clamp(stage.scroll, root.sel * 64px + stage.ow + 64px - stage.width, root.sel * 64px - 64px).clamp(0px, stage.furthest);
+    }
+    public function show-page(i: int) { root.view = "home"; root.choose(i); flick.content-y = 0; root.page = true; }
+    public function go-home() { root.view = "home"; root.page = false; flick.content-y = 0; }
+    public function take-keys() { if (!Lib.naming) { keys.focus(); } }
+    public function open-search() { root.searching = true; }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.modifiers.control && (e.text == "k" || e.text == "f")) { root.searching = true; return accept; }
+            if (e.modifiers.control && e.text == Key.RightArrow) { Now.next(); return accept; }
+            if (e.modifiers.control && e.text == Key.LeftArrow) { Now.prev(); return accept; }
+            if (e.text == " ") { Now.toggle(); return accept; }
+            if (Now.mini && (e.text == Key.Escape || e.text == "m")) { Now.set-mini(false); return accept; }
+            if (root.has-now && !e.modifiers.control && e.text == "m") { Now.set-mini(true); return accept; }
+            if (Now.full != "" && (e.text == Key.Escape || e.text == Key.Backspace || (e.text == "f" && Now.full != "lyrics") || (e.text == "l" && Now.full == "lyrics"))) { Now.open(""); return accept; }
+            if (root.has-now && !e.modifiers.control && e.text == "f") { Now.open(Now.has-video ? "video" : "playing"); return accept; }
+            if (root.has-now && !e.modifiers.control && e.text == "l") { Now.open("lyrics"); return accept; }
+            if (e.text == Key.Escape || e.text == Key.Backspace) { Lib.back(); return accept; }
+            if (!root.page && !root.away && e.text == Key.RightArrow) { root.choose(root.sel + 1); return accept; }
+            if (!root.page && !root.away && e.text == Key.LeftArrow) { root.choose(root.sel - 1); return accept; }
+            if (!root.page && !root.away && e.text == Key.Return && root.count > 0) { Lib.visit("r:" + root.recs[root.sel].key); return accept; }
+            return reject;
+        }
+
+        // ---- Rail ----
+        Rectangle {
+            x: 0; width: 84px; visible: root.behind;
+            TouchArea { pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { Now.drag-window(); } } }
+            Rectangle { x: 79px; width: 1px; background: Look.line; }
+            Logo { x: 27px; y: 29px; }
+            Btn { x: 20px; y: 72px; label: "Back"; icon: Icons.back; glyph: 22px; enabled: root.can-back || root.page || root.away; tint: self.enabled ? white : #4a4a50; clicked => { Lib.back(); } }
+            Btn { x: 20px; y: 124px; label: "Home"; icon: Icons.home; glyph: 22px; tint: (root.view == "spotify" && Spot.home) || !(root.page || root.away) ? white : Look.grey; clicked => { Lib.visit("home"); } }
+            Btn { x: 20px; y: 176px; label: "Search"; icon: Icons.search; glyph: 22px; tint: Look.grey; clicked => { root.searching = true; } }
+            Btn { x: 20px; y: 228px; label: "Library"; icon: Icons.lib; glyph: 22px; tint: root.view == "library" || root.view == "list" || root.view == "artist" || root.view == "show" || root.view == "book" || (root.view == "spotify" && !Spot.home) ? white : Look.grey; clicked => { Lib.visit("tab:Playlists"); } }
+            Btn { x: 20px; y: 280px; label: "Settings"; icon: Icons.gear; glyph: 22px; tint: root.settings ? white : Look.grey; clicked => { Lib.visit("settings"); } }
+            Rectangle { x: 20px; y: 336px; width: 44px; height: 1px; background: Look.line; visible: Lib.pins.length > 0 || Lib.can-pin; }
+            Flickable {
+                x: 0; y: 350px; width: 79px; height: Math.max(0px, parent.height - self.y - (root.narrow && root.has-now ? 72px : 0px)); mouse-drag-pan-enabled: false;
+                content-height: (Lib.pins.length + 1) * 56px;
+                for c[i] in Lib.pins: Rectangle {
+                    x: 20px; y: i * 56px; width: 44px; height: 44px; border-radius: 6px; clip: true; background: c.tint;
+                    accessible-role: button; accessible-label: c.title; accessible-action-default => { Lib.visit(c.id); }
+                    if c.pic.width == 0: Text { text: c.title.is-empty ? "" : c.title; width: 36px; font-size: 11px; font-family: "Rs Text Semi"; overflow: elide; horizontal-alignment: center; }
+                    Image { width: 100%; height: 100%; source: c.pic; image-fit: cover; opacity: c.id == Lib.here || pin.has-hover || c.live ? 1 : 0.8; }
+                    if c.id == Lib.here || c.live: Rectangle { border-width: 2px; border-radius: 6px; border-color: c.live ? Look.accent : white; }
+                    pin := TouchArea {
+                        mouse-cursor: pointer; clicked => { Lib.visit(c.id); }
+                        pointer-event(e) => { if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { Lib.card-menu(c.id, self.absolute-position.x + 50px, self.absolute-position.y); } }
+                    }
+                }
+                // An empty place for the page that is open.
+                if Lib.can-pin && !Lib.pinned: Rectangle {
+                    x: 20px; y: Lib.pins.length * 56px; width: 44px; height: 44px; border-radius: 6px; border-width: 1px;
+                    border-color: spot.has-hover ? white : Look.edge; background: spot.has-hover ? Look.faint : transparent;
+                    accessible-role: button; accessible-label: "Pin this page to the sidebar"; accessible-action-default => { Lib.pin-here(); }
+                    Icon { size: 18px; commands: Icons.pin; tint: spot.has-hover ? white : Look.grey; }
+                    spot := TouchArea { mouse-cursor: pointer; clicked => { Lib.pin-here(); } }
+                }
+            }
+        }
+
+        // ---- Shelf and record page, one continuous stage ----
+        stage := Rectangle {
+            x: 84px; y: 0;
+            width: root.width - 84px - root.side-w;
+            height: root.height - (root.narrow && root.has-now ? 72px : 0px);
+            clip: true;
+            visible: root.count > 0 && !root.away && root.behind;
+
+            property <length> scroll;
+            animate scroll { duration: Look.calm ? 0ms : 260ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+            property <length> ow: Math.min(root.width >= 2000px ? 600px : root.width < 1240px ? 340px : 440px, self.width * 0.8);
+            property <length> grow: self.ow - 60px;
+            property <length> sh: self.height - 60px;
+            property <length> furthest: Math.max(0px, root.count * 64px + self.grow - 4px - self.width + 12px);
+            property <Rec> r: root.recs[root.sel];
+            property <int> listed: self.height >= 1100px ? Math.min(8, r.songs) : self.height > 840px ? Math.min(5, r.songs) : self.height > 680px ? Math.min(3, r.songs) : 0;
+            property <length> square: Math.max(self.ow, self.sh - 200px - 40px * self.listed);
+            // Open card, on the shelf.
+            property <length> card-x: root.sel * 64px + (root.sel > root.prev-sel ? self.grow * (1 - root.t) : 0px) - self.scroll;
+            property <length> card-w: 60px + self.grow * root.t;
+            property <length> title-y: self.sh - 100px - 40px * self.listed;
+            // Picture at the top of the page.
+            property <length> wide: Math.min(self.width, 1100px) + (1100px - Math.min(self.width, 1100px)) * root.join;
+            changed width => { self.scroll = Math.clamp(self.scroll, 0px, self.furthest); }
+
+            shelf := TouchArea {
+                y: 0; height: stage.sh;
+                enabled: !root.page;
+                scroll-event(e) => {
+                    if (root.page) { return reject; }
+                    stage.scroll = Math.clamp(stage.scroll - (e.delta-y + e.delta-x) * 1.6, 0px, stage.furthest);
+                    return accept;
+                }
+                for k in root.slots: Spine {
+                    property <int> i: root.first + Math.mod(k - root.first, root.slots);
+                    property <bool> is-sel: self.i == root.sel;
+                    property <bool> is-prev: self.i == root.prev-sel && !self.is-sel;
+                    open: self.is-sel ? root.t : self.is-prev ? 1 - root.t : 0;
+                    x: self.i * 64px + (self.i > root.sel ? stage.grow * root.t : 0px) + (self.i > root.prev-sel ? stage.grow * (1 - root.t) : 0px) - stage.scroll
+                        + (self.i < root.sel ? -root.p * (stage.card-x + 4px) : self.i > root.sel ? root.p * (stage.width - stage.card-x - stage.card-w) : 0px);
+                    y: 0;
+                    width: 60px + stage.grow * self.open;
+                    height: stage.sh;
+                    visible: self.i < root.count && !(self.is-sel && root.p > 0) && root.p < 1;
+                    r: root.recs[self.i];
+                    big: self.is-sel ? root.big : self.is-prev && root.t < 1 ? root.big-prev : @image-url("");
+                    square: stage.square;
+                    playing: root.playing;
+                    tapped => { if (self.is-sel) { Lib.visit("r:" + self.r.key); } else { root.choose(self.i); } }
+                    opened => { Lib.visit("r:" + self.r.key); }
+                    warm => { root.warm(self.i); }
+                    menu(x, y) => { Lib.card-menu("r:" + self.r.key, x, y); }
+                }
+            }
+
+            // The card's picture on its way to being the page's header.
+            if root.p > 0: Rectangle {
+                x: stage.card-x * (1 - root.p);
+                y: flick.content-y * root.p;
+                width: stage.card-w + (stage.width - stage.card-w) * root.p;
+                height: stage.sh + (380px - stage.sh) * root.p;
+                clip: true;
+                background: stage.r.has-cover ? black : stage.r.tint;
+                Image {
+                    property <length> size: stage.square + (stage.wide - stage.square) * root.p;
+                    source: root.big;
+                    width: self.size; height: self.size;
+                    x: (stage.card-w - stage.square) / 2 * (1 - root.p) + (stage.width + 340px * root.join - stage.wide) * root.p;
+                    y: (-0.46 * stage.wide + 190px) * (1 - root.join) * root.p - 300px * root.join * root.p;
+                    image-fit: fill;
+                }
+                Rectangle {
+                    property <float> from: 100% * ((stage.width + 340px * root.join - stage.wide) / stage.width);
+                    property <float> span: stage.wide / stage.width;
+                    opacity: root.p;
+                    background: @linear-gradient(90deg, black 100% * Math.max(0, self.from), #000000b3 100% * (Math.max(0, self.from) + 0.16 * self.span),
+                        #00000033 100% * (Math.max(0, self.from) + 0.36 * self.span), #00000000 100% * (Math.max(0, self.from) + 0.5 * self.span));
+                }
+                Rectangle {
+                    property <float> a: (stage.square - 250px) / stage.sh * (1 - root.p) + 0.4 * root.p;
+                    property <float> b: (stage.square - 2px) / stage.sh * (1 - root.p) + 0.94 * root.p;
+                    background: @linear-gradient(180deg, #00000000 100% * self.a, #000000e6 100% * (self.a + (self.b - self.a) * 0.76), black 100% * self.b);
+                }
+            }
+
+            // Shade under an open card's words.
+            if root.p == 0: Rectangle {
+                x: stage.card-x; y: 0; width: stage.card-w; height: stage.sh;
+                opacity: root.t;
+                background: @linear-gradient(180deg, #00000000 100% * ((stage.square - 250px) / stage.sh), #000000e6 100% * ((stage.square - 60px) / stage.sh), black 100% * ((stage.square - 2px) / stage.sh));
+            }
+
+            // Everything on the open card except its title.
+            if root.p < 0.4: Rectangle {
+                x: stage.card-x; y: stage.title-y + 14px;
+                width: stage.card-w; height: stage.sh - self.y;
+                clip: true;
+                opacity: Math.max(0, root.t * 2 - 1) * Math.max(0, 1 - root.p * 10);
+                Text {
+                    x: 24px; y: 0; height: 60px; width: stage.ow - 48px - 76px;
+                    text: stage.r.line; vertical-alignment: center; font-size: 15px; color: #e2e2e6; overflow: elide;
+                }
+                Btn {
+                    x: stage.ow - 24px - 60px; y: 0; size: 60px; fill: white; tint: black; glyph: stage.r.live && root.playing ? 25px : 24px;
+                    label: (stage.r.live && root.playing ? "Pause " : "Play ") + stage.r.title;
+                    icon: stage.r.live && root.playing ? Icons.pause : Icons.play;
+                    solid: !(stage.r.live && root.playing); weight: stage.r.live && root.playing ? 3.2 : 1.75;
+                    clicked => { root.play-rec(root.sel); }
+                }
+                for s[i] in root.songs: Rectangle {
+                    visible: i < stage.listed;
+                    x: 12px; y: 72px + i * 40px; width: stage.ow - 24px; height: 40px;
+                    border-radius: 2px;
+                    background: song-touch.has-hover ? #1a1a1d : transparent;
+                    accessible-role: button;
+                    accessible-label: s.title + ", " + s.len;
+                    accessible-action-default => { root.play-song(root.sel, i); }
+                    Text { x: 12px; width: parent.width - 84px; text: s.title; font-family: "Rs Text Medium"; font-size: 15px; color: s.live ? Look.accent : white; overflow: elide; }
+                    Text { x: parent.width - self.width - 12px; text: s.len; font-size: 13px; color: Look.grey; }
+                    song-touch := TouchArea { mouse-cursor: pointer; clicked => { root.play-song(root.sel, i); } }
+                }
+            }
+
+            // The record's page.
+            flick := Flickable {
+                x: 0; y: 0; width: 100%; height: 100%;
+                visible: root.p > 0.93;
+                opacity: Math.max(0, (root.p - 0.93) / 0.07);
+                interactive: root.page;
+                mouse-drag-pan-enabled: false;
+                content-height: Math.max(self.height, 412px + root.songs.length * 56px + (stage.r.video ? 100px : 40px));
+                Text { x: 12px; y: 346px; width: parent.width - 190px; text: stage.r.meta; font-size: 16px; color: #dcdce0; overflow: elide; }
+                Btn {
+                    x: parent.width - 28px - 56px; y: 316px; size: 56px; fill: white; tint: black; glyph: 23px;
+                    label: (stage.r.live && root.playing ? "Pause " : "Play ") + stage.r.title;
+                    icon: stage.r.live && root.playing ? Icons.pause : Icons.play;
+                    solid: !(stage.r.live && root.playing); weight: stage.r.live && root.playing ? 3.2 : 1.75;
+                    clicked => { root.play-rec(root.sel); }
+                }
+                Btn {
+                    x: parent.width - 28px - 56px - 56px; y: 318px; size: 52px; fill: #00000073; label: "More for " + stage.r.title; icon: Icons.more; glyph: 22px; weight: 3.4;
+                    clicked => { Lib.card-menu("r:" + stage.r.key, self.absolute-position.x - 210px, self.absolute-position.y + 56px); }
+                }
+                if stage.r.video: Pill { x: 12px; y: 412px + root.songs.length * 56px + 20px; text: "Remove from shelf"; clicked => { root.remove(root.sel); } }
+                if root.p > 0.9: Rectangle {
+                    x: 12px; y: 412px; width: parent.width - 40px; height: root.songs.length * 56px;
+                    for s[i] in root.songs: SongRow {
+                        y: i * 56px; width: 100%;
+                        s: s; playing: root.playing;
+                        play => { root.play-song(root.sel, i); }
+                        like => { Now.like(s.id); }
+                        queue => { root.enqueue(s.id); }
+                    }
+                }
+            }
+
+            // The title is one object: on the card, then riding up to the page.
+            heading := Rectangle {
+                property <length> card-size: (stage.ow - 48px) * stage.r.k;
+                property <length> page-size: Math.min(Math.clamp(root.width * 0.039, 32px, 92px), (stage.width - 200px) * stage.r.k * 1.02);
+                property <float> s: self.card-size / self.page-size + (1 - self.card-size / self.page-size) * root.p;
+                width: 10px;
+                height: stage.r.lines.length * self.page-size * 0.94;
+                x: (stage.card-x + 24px) * (1 - root.p) + 12px * root.p;
+                y: stage.title-y * (1 - root.p) + (336px + flick.content-y) * root.p - self.height;
+                transform-origin: { x: 0px, y: self.height };
+                // Closed titles are narrow, open ones wide; they stretch on the way.
+                transform-scale-x: self.s * (0.55 + 0.45 * root.t);
+                transform-scale-y: self.s;
+                opacity: Math.max(0, root.t * 1.6 - 0.6);
+                for l[i] in stage.r.lines: Text {
+                    x: 0; y: i * heading.page-size * 0.94 - heading.page-size * 0.09;
+                    text: l; color: white; wrap: no-wrap;
+                    font-family: "Rs Wide"; font-size: heading.page-size;
+                    letter-spacing: -0.035 * heading.page-size;
+                }
+            }
+
+            // Shelf footer: where you are along it, and how much is on it.
+            Rectangle {
+                y: stage.sh; height: 60px; background: black;
+                opacity: 1 - root.p; visible: self.opacity > 0;
+                Rectangle {
+                    x: 12px; y: 10px; width: parent.width - 24px; height: 2px; background: #1c1c1f;
+                    Rectangle {
+                        property <float> share: Math.min(1, stage.width / Math.max(1px, stage.width + stage.furthest));
+                        width: parent.width * self.share;
+                        x: stage.furthest > 0px ? (parent.width - self.width) * (stage.scroll / stage.furthest) : 0px;
+                        background: #8c8c91;
+                    }
+                    TouchArea {
+                        y: -8px; height: 18px;
+                        pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.go(); } }
+                        moved => { self.go(); }
+                        function go() { stage.scroll = stage.furthest * Math.clamp(self.mouse-x / self.width, 0, 1); }
+                    }
+                }
+                Text { x: 12px; y: 24px; text: "All"; font-family: "Rs Wide"; font-size: 19px; letter-spacing: -0.4px; }
+                if Spot.ready: Pill { x: (parent.width - self.width) / 2; y: 19px; height: 34px; text: "Go to Spotify"; clicked => { Lib.visit("spot-home"); } }
+                Grey { x: parent.width - self.width - 24px; y: 29px; text: root.scanning ? root.scan-text : root.count + " on the shelf"; }
+            }
+        }
+
+        // ---- Library ----
+        if root.view == "library" && !Now.mini: LibraryPage { spare: root.side-w > 0px ? 0px : root.has-now ? 164px : 124px; x: 84px; y: 0; width: stage.width; height: stage.height; playing: root.playing; drag-window => { Now.drag-window(); }
+            spoken-h: Lib.tab == "Podcasts" ? pods.height : Lib.tab == "Books" ? books.height : 0px;
+            pods := PodcastsTab { y: 0; visible: Lib.tab == "Podcasts"; width: 100%; playing: root.playing; }
+            books := BooksTab { y: 0; visible: Lib.tab == "Books"; width: 100%; playing: root.playing; }
+        }
+        if (root.view == "show" || root.view == "book") && !Now.mini: ShowPage { x: 84px; y: 0; width: stage.width; height: stage.height; playing: root.playing; book: root.view == "book"; drag-window => { Now.drag-window(); } }
+        if root.view == "list" && !Now.mini: ListPage { x: 84px; y: 0; width: stage.width; height: stage.height; playing: root.playing; drag-window => { Now.drag-window(); } }
+        if root.view == "artist" && !Now.mini: ArtistPage { x: 84px; y: 0; width: stage.width; height: stage.height; playing: root.playing; drag-window => { Now.drag-window(); } }
+
+        if root.view == "spotify" && !Now.mini: SpotifyPage { x: 84px; y: 0; width: stage.width; height: stage.height; playing: root.playing; spare: root.side-w > 0px ? 0px : 170px; drag-window => { Now.drag-window(); } }
+
+        // ---- Settings ----
+        if root.settings: SettingsPage {
+            x: 84px; y: 0; width: stage.width; height: stage.height; light: root.light; folders: root.folders; scanning: root.scanning; scan-text: root.scan-text;
+            set-light(on) => { root.set-light(on); } add-folder => { root.add-folder(); } drag-window => { Now.drag-window(); }
+        }
+
+        // ---- Player ----
+        if root.side-w > 0px && root.behind: Rectangle {
+            x: root.width - 340px; width: 340px; clip: true; background: Look.panel;
+            pic := Rectangle {
+                height: 340px + 40px * root.j; y: 0; clip: true;
+                visible: !Now.spotify;
+                property <length> size: 340px + 760px * root.j;
+                Rectangle { background: black; }
+                if !root.now-cover: Rectangle { background: root.recs[root.now-rec].tint; }
+                Image {
+                    source: root.art; image-fit: fill;
+                    x: 340px - pic.size; y: -300px * root.j;
+                    width: pic.size; height: pic.size;
+                }
+                // The Cut: the last cover leaves in five slices.
+                property <float> cut-run: root.art-flip ? 1 : 0;
+                animate cut-run { duration: Look.calm ? 0ms : 420ms; easing: linear; }
+                property <float> cut: root.art-flip ? self.cut-run : 1 - self.cut-run;
+                if pic.cut < 1 && root.art-old.width > 0: Rectangle {
+                    for i in 5: Rectangle {
+                        property <float> gone: Math.clamp(pic.cut * 1.6 - i * 0.15, 0, 1);
+                        property <float> eased: 1 - (1 - self.gone) * (1 - self.gone) * (1 - self.gone);
+                        x: i * 68px + 68px * self.eased; width: 68.5px * (1 - self.eased); height: 340px; y: 0;
+                        clip: true;
+                        Image { source: root.art-old; image-fit: fill; x: -parent.x; y: 0; width: 340px; height: 340px; }
+                    }
+                }
+                Rectangle {
+                    property <float> a: 0.36 + 0.04 * root.j;
+                    property <float> b: 0.86 + 0.08 * root.j;
+                    background: @linear-gradient(180deg, #00000000 100% * self.a, Look.panel.with-alpha(0.76 + 0.14 * root.j) 100% * (self.a + (self.b - self.a) * 0.76), Look.panel 100% * self.b);
+                }
+                Rectangle { height: 110px; y: 0; background: @linear-gradient(200deg, #000000b8 0%, #00000000 55%); }
+                TouchArea {
+                    pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { Now.drag-window(); } }
+                    double-clicked => { Now.open(Now.has-video ? "video" : "playing"); }
+                }
+                Btn { x: 16px; y: 12px; fill: #00000073; label: "Full view"; icon: Icons.grow; glyph: 18px; clicked => { Now.open(Now.has-video ? "video" : "playing"); } }
+            }
+            if Now.spotify: Rectangle {
+                y: 0; height: 358px;
+                TouchArea { pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { Now.drag-window(); } } double-clicked => { Now.open("playing"); } }
+                Rectangle { x: 24px; y: 52px; width: 292px; height: 292px; border-radius: 8px; clip: true; background: #161618; Image { width: 100%; height: 100%; source: root.art; image-fit: contain; } }
+                Btn { x: 16px; y: 2px; label: "Full view"; icon: Icons.grow; glyph: 18px; clicked => { Now.open("playing"); } }
+            }
+            side-flick := Flickable {
+                y: Now.spotify ? 358px : 276px; height: parent.height - self.y;
+                mouse-drag-pan-enabled: false;
+                content-height: column.preferred-height + 20px;
+                column := Deck { x: 24px; y: 0; width: 292px; height: self.preferred-height; }
+            }
+            Rectangle { x: 0; y: 380px * root.j; width: 1px; height: parent.height - self.y; background: Look.line; }
+        }
+
+        // ---- Player bar for narrow windows ----
+        if root.narrow && root.has-now && root.behind: Rectangle {
+            y: root.height - 72px; height: 72px; background: black;
+            Rectangle { y: 0; height: 2px; background: #1f1f22; Rectangle { x: 0; width: parent.width * root.pos; background: Look.accent; } }
+            Rectangle { x: 16px; width: 48px; height: 48px; background: root.now.tint; Image { width: 100%; height: 100%; source: root.now.thumb; image-fit: fill; } }
+            VerticalLayout {
+                x: 76px; width: parent.width - 76px - 180px; alignment: center;
+                Text { text: root.now.title; font-family: "Rs Text Medium"; font-size: 15px; overflow: elide; }
+                Grey { text: root.note != "" ? root.note : root.now.artist; }
+            }
+            TouchArea { width: parent.width - 180px; x: 0; mouse-cursor: pointer; clicked => { Lib.visit("t:" + root.now.id); } }
+            Btn { x: parent.width - 164px; label: "Previous"; icon: Icons.prev; glyph: 22px; solid: true; clicked => { Now.prev(); } }
+            Btn { x: parent.width - 116px; size: 48px; fill: white; tint: black; label: root.playing ? "Pause" : "Play"; icon: root.playing ? Icons.pause : Icons.play; solid: !root.playing; weight: root.playing ? 3.2 : 1.75; clicked => { Now.toggle(); } }
+            Btn { x: parent.width - 60px; label: "Next"; icon: Icons.next; glyph: 22px; solid: true; clicked => { Now.next(); } }
+        }
+
+        // ---- Nothing here yet ----
+        if root.ready && root.count == 0 && !root.away: Rectangle {
+            x: 84px; width: parent.width - 84px; clip: true;
+            for i in 40: Rectangle {
+                x: (i < 3 ? i * 64px : i * 64px + 444px); width: 60px; background: #0c0c0e; border-width: 1px; border-color: #19191c;
+            }
+            VerticalLayout {
+                x: 3 * 64px; width: 440px; padding: 24px; padding-bottom: 40px; alignment: end; spacing: 18px;
+                VerticalLayout {
+                    Text { text: root.scanning ? "READING" : "FILL"; font-family: "Rs Wide"; font-size: 56px; letter-spacing: -2px; height: 53px; }
+                    Text { text: root.scanning ? "TAGS" : "THE SHELF"; font-family: "Rs Wide"; font-size: 56px; letter-spacing: -2px; height: 53px; }
+                }
+                Text {
+                    text: root.scanning ? root.scan-text : root.note != "" ? root.note : "Connect Spotify, or point Deadwax at your own music. Your files stay where they are.";
+                    font-size: 16px; color: #c4c4c9; wrap: word-wrap;
+                }
+                if !root.scanning: HorizontalLayout {
+                    alignment: start; spacing: 10px;
+                    Pill { text: "Connect Spotify"; strong: true; clicked => { Lib.visit("spotify"); } }
+                    Pill { text: "Use my Music folder"; clicked => { root.use-music(); } }
+                }
+                if !root.scanning: HorizontalLayout {
+                    alignment: start; spacing: 10px;
+                    Pill { text: "Choose a folder"; clicked => { root.add-folder(); } }
+                    Pill { text: "Find something on YouTube"; clicked => { root.searching = true; } }
+                }
+            }
+            TouchArea { y: 0; height: 60px; pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { Now.drag-window(); } } }
+        }
+    }
+
+    // ---- Search ----
+    if root.searching: Rectangle {
+        background: #000000b0;
+        init => { field.text = ""; root.search(""); field.focus(); }
+        TouchArea { clicked => { root.close-search(); } scroll-event(e) => { return accept; } }
+        Rectangle {
+            width: Math.min(640px, parent.width - 80px); y: Math.min(120px, parent.height * 0.12);
+            height: 64px + root.hits.length * 60px + (root.hits.length > 0 ? 12px : 0px);
+            background: #101012; border-radius: 14px; border-width: 1px; border-color: #29292d; clip: true;
+            TouchArea { }
+            Icon { x: 20px; y: 21px; size: 22px; commands: Icons.search; tint: Look.grey; }
+            Text { x: 58px; y: 0; height: 64px; text: "Search, or paste a YouTube link"; color: #6e6e74; font-size: 20px; vertical-alignment: center; visible: field.text == ""; }
+            field := TextInput {
+                x: 58px; y: 0; width: parent.width - 78px; height: 64px;
+                font-size: 20px; color: white; vertical-alignment: center; single-line: true;
+                selection-background-color: #4a4a50;
+                accessible-role: text-input; accessible-label: "Search";
+                edited => { root.hit = 0; root.search(self.text); }
+                accepted => { if (root.hits.length > 0 && root.take(root.hit)) { root.close-search(); } }
+                key-pressed(e) => {
+                    if (e.text == Key.Escape) { root.close-search(); return accept; }
+                    if (e.text == Key.DownArrow) { root.hit = Math.min(root.hits.length - 1, root.hit + 1); return accept; }
+                    if (e.text == Key.UpArrow) { root.hit = Math.max(0, root.hit - 1); return accept; }
+                    return reject;
+                }
+            }
+            for h[i] in root.hits: Rectangle {
+                x: 8px; y: 64px + i * 60px; width: parent.width - 16px; height: 60px; border-radius: 6px;
+                background: i == root.hit ? #222226 : transparent;
+                accessible-role: list-item; accessible-label: h.title + ", " + h.sub;
+                Rectangle { x: 10px; width: 42px; height: 42px; background: h.tint; Image { width: 100%; height: 100%; source: h.thumb; image-fit: fill; } if h.web && h.thumb.width == 0: Icon { x: 11px; y: 11px; size: 20px; commands: Icons.play; solid: true; } }
+                VerticalLayout {
+                    x: 66px; width: parent.width - 80px; alignment: center;
+                    Text { text: h.title; font-family: "Rs Text Medium"; font-size: 15px; overflow: elide; }
+                    Grey { text: h.sub; }
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    changed has-hover => { if (self.has-hover) { root.hit = i; } }
+                    clicked => { if (root.take(i)) { root.close-search(); } }
+                }
+            }
+        }
+    }
+    public function close-search() { root.searching = false; keys.focus(); }
+
+    // ---- Full view ----
+    if root.full-p > 0 && !Now.mini: FullView { opacity: root.full-p; }
+    if Now.mini: MiniView { }
+
+    Layers { }
+
+    // ---- Window buttons ----
+    if !Now.mini: HorizontalLayout {
+        x: root.width - self.width - 8px; y: 6px; height: 32px; width: self.preferred-width;
+        for b in root.has-now ? [{ n: "Mini player", i: Icons.mini }, { n: "Minimise", i: Icons.min }, { n: "Maximise", i: Icons.max }, { n: "Close", i: Icons.x }] : [{ n: "Minimise", i: Icons.min }, { n: "Maximise", i: Icons.max }, { n: "Close", i: Icons.x }]: Rectangle {
+            width: 40px; border-radius: 8px;
+            background: wt.has-hover ? #00000080 : root.narrow && !root.searching ? #000000b8 : transparent;
+            accessible-role: button; accessible-label: b.n;
+            accessible-action-default => { Now.win(b.n); }
+            Icon { x: 12px; y: 8px; size: 16px; commands: b.i; }
+            wt := TouchArea { clicked => { Now.win(b.n); } }
+        }
+    }
+
+    init => { keys.focus(); }
+
+    // ---- The edge of the window ----
+    if !root.maximized: Rectangle { border-width: 1px; border-color: Look.edge; border-radius: 8px; }
+}

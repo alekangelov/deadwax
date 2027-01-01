@@ -1,0 +1,333 @@
+// The player: its column, the full view with lyrics, and the mini player.
+import { Look, Icons, Icon, Btn, Pill, Level, Slider, Song } from "parts.slint";
+import { Lib, Grey } from "pages.slint";
+
+export struct Line { text: string, at: float }
+
+// Everything about what is playing, for every place that shows it.
+export global Now {
+    in-out property <Song> song;
+    in-out property <bool> has;
+    in-out property <bool> cover;
+    in-out property <bool> lossless;
+    in-out property <image> art;
+    in-out property <bool> playing;
+    in-out property <float> pos;
+    in-out property <string> at;
+    in-out property <string> left;
+    in-out property <float> volume: 0.68;
+    in-out property <bool> muted;
+    in-out property <bool> shuffle;
+    in-out property <bool> repeat;
+    in property <[float]> wave;
+    in-out property <[Song]> queue;
+    in-out property <[Song]> later;
+    in-out property <string> later-from;
+    in-out property <string> note;
+    // It comes from Spotify: cover uncut, nothing over it, logo and link beside it.
+    in property <bool> spotify;
+    callback open-spotify();
+
+    // "" is the normal window; else "playing", "lyrics" or "video".
+    in-out property <string> full;
+    in-out property <bool> mini;
+    in property <[Line]> words;
+    in property <int> word: -1;
+    in property <bool> timed;
+    in property <bool> has-video;
+    in property <image> frame;
+    // Podcasts and books: skip buttons and a speed.
+    in property <bool> spoken;
+    in property <string> speed: "1×";
+    in property <string> sleep;
+    in property <string> chapter;
+
+    callback toggle();
+    callback next();
+    callback prev();
+    callback seek(float);
+    callback skip(float);
+    callback set-volume(float);
+    callback like(int);
+    callback drop(int);
+    callback jump(int);
+    callback jump-later(int);
+    callback clear-queue();
+    callback flip-shuffle();
+    callback flip-repeat();
+    callback to-line(int);
+    callback open(string);
+    callback set-mini(bool);
+    // "sleep", "output" or "speed", and where to put the menu.
+    callback menu(string, length, length);
+    callback drag-window();
+    callback win(string);
+}
+
+export component QueueRow {
+    in property <Song> s;
+    in property <bool> removable;
+    callback play();
+    callback drop();
+    height: 56px;
+    accessible-role: button;
+    accessible-label: s.title + ", " + s.artist;
+    accessible-action-default => { root.play(); }
+    property <bool> hot: touch.has-hover || rm.hover;
+    Rectangle { x: -8px; width: parent.width + 16px; border-radius: 6px; background: root.hot ? #161618 : transparent; }
+    touch := TouchArea {
+        mouse-cursor: pointer; clicked => { root.play(); }
+        pointer-event(e) => { if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { Lib.song-menu(s.id, -1, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+    }
+    Rectangle { x: 0; width: 42px; height: 42px; background: s.tint; Image { width: 100%; height: 100%; source: s.thumb; image-fit: fill; } }
+    VerticalLayout {
+        x: 54px; width: parent.width - 54px - (root.removable ? 44px : 0px); alignment: center;
+        Text { text: s.title; font-family: "Rs Text Medium"; font-size: 14px; overflow: elide; }
+        Grey { text: s.artist; }
+    }
+    rm := Btn { x: parent.width - 36px; visible: root.removable; opacity: root.hot ? 1 : 0; label: "Remove " + s.title; icon: Icons.x; glyph: 16px; tint: Look.grey; clicked => { root.drop(); } }
+}
+
+component Jump {
+    in property <string> label;
+    in property <string> text;
+    in property <color> tint: #c4c4c9;
+    callback clicked();
+    width: 44px; height: 44px;
+    accessible-role: button; accessible-label: root.label; accessible-action-default => { root.clicked(); }
+    Rectangle { border-radius: 22px; background: t.has-hover ? #1c1c1f : transparent; }
+    Text { text: root.text; font-family: "Rs Text Semi"; font-size: 14px; color: root.tint; }
+    t := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Transport inherits HorizontalLayout {
+    in property <length> big: 60px;
+    alignment: space-between; height: root.big;
+    VerticalLayout { alignment: center;
+        if !Now.spoken: Btn { label: Now.shuffle ? "Shuffle on" : "Shuffle off"; icon: Icons.shuffle; tint: Now.shuffle ? Look.accent : Look.grey; clicked => { Now.flip-shuffle(); } }
+        if Now.spoken: Jump { label: "Back 15 seconds"; text: "−15"; clicked => { Now.skip(-15); } }
+    }
+    VerticalLayout { alignment: center; Btn { label: "Previous"; icon: Icons.prev; glyph: 24px; solid: true; clicked => { Now.prev(); } } }
+    Btn {
+        size: root.big; fill: white; tint: black; glyph: 25px; label: Now.playing ? "Pause" : "Play";
+        icon: Now.playing ? Icons.pause : Icons.play; solid: !Now.playing; weight: Now.playing ? 3.2 : 1.75;
+        clicked => { Now.toggle(); }
+    }
+    VerticalLayout { alignment: center; Btn { label: "Next"; icon: Icons.next; glyph: 24px; solid: true; clicked => { Now.next(); } } }
+    VerticalLayout { alignment: center;
+        if !Now.spoken: Btn { label: Now.repeat ? "Repeat on" : "Repeat off"; icon: Icons.repeat; tint: Now.repeat ? Look.accent : Look.grey; clicked => { Now.flip-repeat(); } }
+        if Now.spoken: Jump { label: "Forward 30 seconds"; text: "+30"; clicked => { Now.skip(30); } }
+    }
+}
+
+component Seek {
+    in property <length> tall: 44px;
+    height: root.tall + 20px;
+    Slider { y: 0; width: 100%; ticks: true; tall: root.tall; wave: Now.wave; value: Now.pos; label: "Seek"; released(v) => { Now.seek(v); } }
+    Text { x: 0; y: root.tall + 4px; text: Now.at; font-size: 12px; color: Look.grey; }
+    if Now.chapter != "": Text { y: root.tall + 4px; width: parent.width - 120px; horizontal-alignment: center; text: Now.chapter; font-size: 12px; color: Look.grey; overflow: elide; }
+    Text { x: parent.width - self.width; y: root.tall + 4px; text: Now.left; font-size: 12px; color: Look.grey; }
+}
+
+component Badge inherits VerticalLayout {
+    alignment: center;
+    Rectangle { width: 60px; height: 18px; border-radius: 4px; background: #26262a; Text { text: "Lossless"; font-family: "Rs Text Medium"; font-size: 11px; color: #d8d8dc; } }
+}
+
+// Name, seek bar, buttons, volume and what comes next.
+export component Deck inherits VerticalLayout {
+    in property <bool> large;
+    spacing: 14px;
+    if Now.spotify: Rectangle {
+        height: 40px;
+        Image { x: 0; width: 92px; height: 25px; source: @image-url("spotify.png"); image-fit: contain; image-rendering: smooth; accessible-role: image; accessible-label: "Spotify"; }
+        Pill { x: parent.width - self.width; height: 36px; text: "Open Spotify"; clicked => { Now.open-spotify(); } }
+    }
+    Rectangle {
+        height: root.large ? 96px : 54px;
+        Text {
+            x: 0; y: root.large ? 0px : parent.height - self.height - 26px; width: parent.width - (root.large ? 0px : 80px); height: root.large ? 62px : 25px;
+            text: Now.song.title; font-family: "Rs Title"; font-size: root.large ? 48px : 20px; letter-spacing: root.large ? -1.6px : -0.5px; overflow: elide; vertical-alignment: center;
+        }
+        HorizontalLayout {
+            x: 0; y: parent.height - 24px; height: 24px; width: parent.width - 80px; spacing: 8px; alignment: start;
+            Text { text: root.large ? Now.song.artist + " · " + Now.song.album : Now.song.artist; color: Look.grey; font-size: 15px; vertical-alignment: center; overflow: elide; horizontal-stretch: 0; max-width: parent.width - (Now.lossless ? 72px : 0px); }
+            if Now.lossless: Badge { }
+        }
+        TouchArea { width: parent.width - 80px; x: 0; mouse-cursor: pointer; clicked => { Now.open(""); Lib.visit("t:" + Now.song.id); } }
+        if !Now.spoken: Btn {
+            x: parent.width - (Now.spotify ? 32px : 72px); y: parent.height - 44px; label: Now.song.liked ? "Unlike" : "Like"; icon: Icons.heart; glyph: 21px;
+            solid: Now.song.liked; tint: Now.song.liked ? Look.accent : Look.grey; clicked => { Now.like(Now.song.id); }
+        }
+        if !Now.spotify: Btn {
+            x: parent.width - 32px; y: parent.height - 44px; label: "More for " + Now.song.title; icon: Icons.more; glyph: 19px; weight: 3.4; tint: #c4c4c9;
+            clicked => { Lib.song-menu(Now.song.id, -1, self.absolute-position.x - 220px, self.absolute-position.y + 44px); }
+        }
+    }
+    Seek { tall: root.large ? 72px : 44px; }
+    Transport { }
+    Rectangle {
+        height: 44px;
+        Btn {
+            x: -12px; label: Now.muted ? "Unmute" : "Mute"; icon: Now.muted ? Icons.muted : Icons.vol; tint: Look.grey;
+            clicked => { Now.muted = !Now.muted; Now.set-volume(Now.muted ? 0 : Now.volume); }
+        }
+        Slider {
+            x: 32px; width: parent.width - 32px - 128px; value: Now.muted ? 0 : Now.volume; label: "Volume";
+            moved(v) => { Now.muted = false; Now.volume = v; Now.set-volume(v); }
+        }
+        if !Now.spoken && !Now.spotify: Btn { x: parent.width - 116px; size: 40px; label: "Lyrics"; icon: Icons.words; tint: Now.full == "lyrics" ? white : Look.grey; clicked => { Now.open(Now.full == "lyrics" ? "playing" : "lyrics"); } }
+        if Now.spoken: Jump { x: parent.width - 120px; label: "Speed"; text: Now.speed; clicked => { Now.menu("speed", self.absolute-position.x - 100px, self.absolute-position.y + 44px); } }
+        if !Now.spotify: Btn { x: parent.width - 74px; size: 40px; label: "Sound output"; icon: Icons.cast; tint: Look.grey; clicked => { Now.menu("output", self.absolute-position.x - 200px, self.absolute-position.y + 44px); } }
+        Btn { x: parent.width - 32px; size: 40px; label: Now.sleep == "" ? "Sleep timer" : "Sleep timer, " + Now.sleep; icon: Icons.moon; tint: Now.sleep == "" ? Look.grey : Look.accent; clicked => { Now.menu("sleep", self.absolute-position.x - 220px, self.absolute-position.y + 44px); } }
+    }
+    if Now.sleep != "": Grey { text: Now.sleep; }
+    if Now.note != "": Text { text: Now.note; color: Look.accent; font-size: 13px; wrap: word-wrap; }
+    if Now.queue.length > 0 || Now.later.length > 0: Rectangle { height: 1px; background: Look.line; }
+    if Now.queue.length > 0: VerticalLayout {
+        Rectangle {
+            height: 44px;
+            Text { x: 0; text: "Up next"; font-family: "Rs Text Semi"; font-size: 17px; letter-spacing: -0.3px; }
+            Text { x: 68px; text: Now.queue.length; font-size: 17px; color: Look.grey; }
+            Grey { x: parent.width - self.width; text: "Clear"; }
+            TouchArea { x: parent.width - 48px; width: 48px; mouse-cursor: pointer; clicked => { Now.clear-queue(); } }
+        }
+        for s[i] in Now.queue: QueueRow { s: s; removable: true; play => { Now.jump(i); } drop => { Now.drop(i); } }
+    }
+    if Now.later.length > 0: VerticalLayout {
+        Text { height: 44px; text: "Next from " + Now.later-from; font-family: "Rs Text Semi"; font-size: 17px; letter-spacing: -0.3px; vertical-alignment: center; overflow: elide; }
+        for s[i] in Now.later: QueueRow { s: s; play => { Now.jump-later(i); } }
+    }
+}
+
+component Mode {
+    in property <string> text;
+    in property <string> to;
+    property <bool> on: Now.full == root.to;
+    width: label.preferred-width; height: 44px;
+    accessible-role: tab; accessible-label: root.text; accessible-item-selected: root.on; accessible-action-default => { Now.open(root.to); }
+    label := Text { x: 0; text: root.text; font-family: root.on ? "Rs Title" : "Rs Narrow"; font-size: root.on ? 19px : 21px; letter-spacing: root.on ? -0.4px : 0; color: root.on || t.has-hover ? white : #b4b4b9; }
+    t := TouchArea { mouse-cursor: pointer; clicked => { Now.open(root.to); } }
+}
+
+export component FullView inherits Rectangle {
+    background: black; clip: true;
+    property <bool> video: Now.full == "video";
+    property <bool> lyrics: Now.full == "lyrics";
+    // On video the controls step aside when the mouse rests.
+    property <bool> idle;
+    out property <float> shown: root.video && root.idle && Now.playing ? 0 : 1;
+    animate shown { duration: Look.calm ? 0ms : 240ms; }
+    property <length> side: Math.min(464px, root.width * 0.44);
+
+    function wake() { root.idle = false; rest.running = false; rest.running = root.video; }
+    base := TouchArea {
+        mouse-cursor: root.shown == 0 ? none : default;
+        changed mouse-x => { root.wake(); }
+        changed mouse-y => { root.wake(); }
+        clicked => { if (root.video) { Now.toggle(); } }
+        scroll-event(e) => { return accept; }
+    }
+    rest := Timer { interval: 2500ms; running: true; triggered => { root.idle = true; self.running = false; } }
+
+    // ---- Picture ----
+    if Now.spotify: Rectangle {
+        property <length> side: Math.min(root.width - root.side - 120px, root.height - 180px);
+        x: (root.width - root.side - self.side) / 2; y: (root.height - self.side) / 2 + 10px; width: self.side; height: self.side; border-radius: 8px; clip: true;
+        Image { width: 100%; height: 100%; source: Now.art; image-fit: contain; }
+    }
+    if !root.video && !Now.spotify: Rectangle {
+        x: root.lyrics ? root.width - self.width : 0px; width: root.lyrics ? Math.min(root.width, root.height) : root.width - root.side + 40px;
+        clip: true; opacity: root.lyrics ? 0.8 : 1;
+        if !Now.cover: Rectangle { background: Now.song.tint; }
+        Image { width: Math.max(parent.width, parent.height); height: self.width; source: Now.art; image-fit: cover; }
+        if root.lyrics: Rectangle { background: @linear-gradient(90deg, black 0%, #000000b0 28%, #00000000 62%); }
+        if !root.lyrics: Rectangle { background: @linear-gradient(90deg, #00000000 55%, black 98%); }
+        if root.lyrics: Rectangle { background: @linear-gradient(180deg, #00000040 0%, #00000000 30%, #00000000 55%, black 92%); }
+        Rectangle { height: 110px; y: 0; background: @linear-gradient(180deg, #00000090 0%, #00000000 100%); }
+    }
+    if root.video: Image { width: 100%; height: 100%; source: Now.frame; image-fit: contain; }
+    if root.video: Rectangle { opacity: root.shown; background: @linear-gradient(180deg, #000000a0 0%, #00000000 18%, #00000000 66%, #000000e0 100%); }
+
+    TouchArea { y: 0; height: 60px; pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { Now.drag-window(); } } }
+    HorizontalLayout {
+        x: 16px; y: 16px; height: 44px; spacing: 14px; alignment: start; width: self.preferred-width; opacity: root.shown;
+        Btn { fill: #00000099; label: "Leave full view"; icon: Icons.shrink; clicked => { Now.open(""); } }
+        Mode { text: "Playing"; to: "playing"; }
+        if !Now.spoken && !Now.spotify: Mode { text: "Lyrics"; to: "lyrics"; }
+        if Now.has-video: Mode { text: "Video"; to: "video"; }
+    }
+
+    // ---- Playing ----
+    if Now.full == "playing": Flickable {
+        x: root.width - root.side; y: 60px; width: root.side; height: root.height - 60px; mouse-drag-pan-enabled: false;
+        content-height: deck.preferred-height + 40px;
+        deck := Deck { x: 0; y: 0; width: root.side - 48px; height: self.preferred-height; large: true; }
+    }
+
+    // ---- Lyrics ----
+    if root.lyrics && Now.words.length > 0: sheet := Flickable {
+        x: 72px; y: 84px; width: Math.max(360px, root.width * 0.56); height: root.height - 84px - 108px; mouse-drag-pan-enabled: false;
+        content-height: lines.preferred-height;
+        animate content-y { duration: Look.calm ? 0ms : 380ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+        function follow(y: length) { self.content-y = -Math.clamp(y - self.height * 0.3, 0px, Math.max(0px, self.content-height - self.height)); }
+        lines := VerticalLayout {
+            padding-top: 20px; padding-bottom: sheet.height * 0.5; width: sheet.width; spacing: 10px; alignment: start;
+            for l[i] in Now.words: Text {
+                property <bool> on: Now.timed && i == Now.word;
+                text: l.text == "" ? "♪" : l.text; wrap: word-wrap; width: sheet.width;
+                font-family: self.on ? "Rs Title" : "Rs Text Semi"; font-size: self.on ? 52px : 32px; letter-spacing: self.on ? -1.6px : -0.6px;
+                color: self.on ? white : lt.has-hover && Now.timed ? #e0e0e4 : !Now.timed ? #d0d0d4 : i < Now.word ? #6a6a70 : #97979d;
+                changed on => { if (self.on) { sheet.follow(self.y); } }
+                changed y => { if (self.on) { sheet.follow(self.y); } }
+                init => { if (self.on) { sheet.follow(self.y); } }
+                lt := TouchArea { enabled: Now.timed; mouse-cursor: Now.timed ? pointer : default; clicked => { Now.to-line(i); } }
+            }
+        }
+    }
+    if root.lyrics && Now.words.length == 0: VerticalLayout {
+        x: 72px; y: root.height * 0.36; width: 520px; spacing: 12px; alignment: start;
+        Text { text: "No lyrics for this one"; font-family: "Rs Title"; font-size: 40px; letter-spacing: -1.2px; }
+        Text { text: "Drop an .lrc file with the song’s name next to it and they show up here."; color: Look.grey; font-size: 16px; wrap: word-wrap; }
+    }
+
+    // ---- Bottom bar for lyrics and video ----
+    if Now.full != "playing": Rectangle {
+        x: 40px; y: root.height - 84px; width: root.width - 80px; height: 60px; opacity: root.shown; visible: root.shown > 0;
+        property <length> l: root.width < 1000px ? 180px : 340px;
+        TouchArea { changed mouse-x => { root.wake(); } }
+        if !root.video: Rectangle { x: 0; width: 56px; height: 56px; background: Now.song.tint; Image { width: 100%; height: 100%; source: Now.song.thumb; image-fit: fill; } }
+        VerticalLayout {
+            x: root.video ? 0px : 70px; width: parent.l - self.x; alignment: center;
+            Text { text: Now.song.title; font-family: "Rs Text Medium"; font-size: 15px; overflow: elide; }
+            Grey { text: Now.note != "" ? Now.note : Now.song.artist; color: root.video ? #d0d0d4 : Look.grey; }
+        }
+        Seek { tall: 32px; x: parent.l + 24px; y: 4px; width: parent.width - parent.l - 24px - 330px; }
+        Transport { x: parent.width - 290px; width: 290px; y: 4px; big: 52px; }
+    }
+}
+
+export component MiniView inherits Rectangle {
+    background: black; clip: true;
+    property <bool> film: Now.has-video && Now.frame.width > 0;
+    property <bool> hot: base.has-hover || c1.hover || c2.hover || c3.hover || b1.hover || b2.hover || bar.over;
+    base := TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { Now.drag-window(); } }
+        double-clicked => { Now.set-mini(false); }
+    }
+    if root.film: Image { width: 100%; height: 100%; source: Now.frame; image-fit: cover; }
+    if root.film && root.hot: Rectangle { background: @linear-gradient(0deg, #000000e0 0%, #00000000 70%); }
+    if !root.film: Rectangle { x: 12px; y: 12px; width: root.height - 24px; height: self.width; border-radius: Now.spotify ? 4px : 0px; clip: true; background: Now.song.tint; Image { width: 100%; height: 100%; source: Now.art; image-fit: Now.spotify ? contain : cover; } }
+    Rectangle {
+        x: root.film ? 16px : root.height; y: root.height - (root.film ? 100px : 108px); width: root.width - self.x - 16px; height: 96px; visible: !root.film || root.hot;
+        Text { x: 0; y: 0; width: parent.width - (root.hot ? 60px : 0px); text: Now.song.title; font-family: "Rs Text Medium"; font-size: 15px; overflow: elide; }
+        Grey { x: 0; y: 22px; width: parent.width - (root.hot ? 124px : 0px); text: Now.song.artist; }
+        bar := Slider { y: 48px; width: parent.width; ticks: true; wave: Now.wave; value: Now.pos; label: "Seek"; released(v) => { Now.seek(v); } }
+        Grey { x: 0; y: 76px; text: Now.at; font-size: 12px; }
+    }
+    c1 := Btn { x: root.width - 132px; y: root.height - 94px; size: 36px; visible: root.hot; label: "Previous"; icon: Icons.prev; glyph: 18px; solid: true; clicked => { Now.prev(); } }
+    c2 := Btn { x: root.width - 92px; y: root.height - 94px; size: 36px; visible: root.hot; fill: white; tint: black; label: Now.playing ? "Pause" : "Play"; icon: Now.playing ? Icons.pause : Icons.play; glyph: 16px; solid: !Now.playing; weight: Now.playing ? 3.2 : 1.75; clicked => { Now.toggle(); } }
+    c3 := Btn { x: root.width - 52px; y: root.height - 94px; size: 36px; visible: root.hot; label: "Next"; icon: Icons.next; glyph: 18px; solid: true; clicked => { Now.next(); } }
+    b1 := Btn { x: root.width - 62px; y: 0px; size: 28px; visible: root.hot; label: "Back to the full window"; icon: Icons.grow; glyph: 14px; clicked => { Now.set-mini(false); } }
+    b2 := Btn { x: root.width - 32px; y: 0px; size: 28px; visible: root.hot; label: "Close"; icon: Icons.x; glyph: 14px; clicked => { Now.win("Close"); } }
+}

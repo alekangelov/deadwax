@@ -1,0 +1,365 @@
+// Spotify, in a place of its own: its covers uncut, its logo in view, a way back to its app.
+import { Look, Icons, Icon, Btn, Pill } from "parts.slint";
+import { Lib, Grey, Head, PlayBtn } from "pages.slint";
+
+export struct SpotItem {
+    id: int,
+    title: string,
+    sub: string,
+    len: string,
+    pic: image,
+    live: bool,
+    round: bool,
+    explicit: bool,
+    song: bool,
+}
+
+// A row of the front page.
+export struct SpotRow {
+    title: string,
+    tab: string,
+    cards: [SpotItem],
+}
+
+export global Spot {
+    // The front page: a greeting, shortcuts, and a few of everything.
+    in property <bool> home;
+    in property <string> hello;
+    in property <[SpotItem]> jump;
+    in property <[SpotRow]> rows;
+    in property <bool> shelf;
+    callback play-card(int);
+    callback to-shelf();
+    // 0 needs a Client ID, 1 needs a sign-in, 2 needs the player, 3 its key, 4 pairing, 5 ready.
+    in property <int> step;
+    in property <bool> ready;
+    in property <bool> waiting;
+    in property <string> note;
+    in property <string> back-to;
+    in property <string> player;
+
+    in property <string> who;
+    in property <string> tab: "Playlists";
+    in property <[string]> tabs: ["Home", "Playlists", "Liked", "Albums", "Artists"];
+    in property <string> query;
+    // Covers of a list, or what a search found; songs in rows.
+    in property <[SpotItem]> cards;
+    in property <[SpotItem]> songs;
+    in property <int> total;
+    in property <int> first;
+    in property <bool> loading;
+    in property <int> visit-no;
+    // An album, playlist or artist that was opened.
+    in property <bool> inside;
+    in property <string> name;
+    in property <string> sub;
+    in property <image> pic;
+    in property <bool> round;
+    in property <bool> can-play;
+    in property <bool> live;
+
+    callback set-client(string);
+    callback sign-in();
+    callback choose-player();
+    callback set-key(string);
+    callback page(string);
+    callback leave();
+    callback pick-tab(string);
+    callback search(string);
+    callback open(int);
+    callback play(int);
+    callback play-all();
+    callback menu(int, length, length);
+    callback queue(int);
+    callback window(int, int);
+    callback more();
+    callback link();
+}
+
+component Field {
+    in property <string> hint;
+    in property <bool> hidden-text;
+    out property <string> text: input.text;
+    callback done(string);
+    height: 44px;
+    Rectangle { border-radius: 22px; background: #141416; border-width: input.has-focus ? 2px : 0px; border-color: white; }
+    if input.text == "": Text { x: 20px; text: root.hint; color: Look.grey; }
+    input := TextInput {
+        x: 20px; width: parent.width - 40px; height: 100%; vertical-alignment: center; single-line: true; color: white; font-size: 14px;
+        input-type: root.hidden-text ? InputType.password : InputType.text; accessible-role: text-input; accessible-label: root.hint;
+        accepted => { root.done(self.text); }
+    }
+}
+
+component Step inherits VerticalLayout {
+    in property <int> no;
+    in property <string> title;
+    in property <string> about;
+    property <bool> done: Spot.step > root.no;
+    property <bool> on: Spot.step == root.no;
+    padding-bottom: 28px; spacing: 6px;
+    HorizontalLayout {
+        spacing: 14px; height: 32px;
+        VerticalLayout { alignment: center; width: 28px;
+            Rectangle {
+                width: 28px; height: 28px; border-radius: 14px; background: root.on ? white : #1f1f23;
+                if root.done: Icon { size: 14px; commands: Icons.check; tint: white; weight: 2.6; }
+                if !root.done: Text { text: root.no + 1; font-family: "Rs Text Semi"; font-size: 13px; color: root.on ? black : Look.grey; }
+            }
+        }
+        Text { text: root.title; font-family: "Rs Title"; font-size: 20px; letter-spacing: -0.5px; vertical-alignment: center; color: root.on ? white : Look.grey; }
+    }
+    if root.on: HorizontalLayout { padding-left: 42px; Text { text: root.about; color: #c4c4c9; font-size: 15px; wrap: word-wrap; } }
+    Rectangle { visible: root.on; height: root.on ? inner.preferred-height + 8px : 0px; clip: true; inner := VerticalLayout { x: 42px; width: parent.width - 42px; height: self.preferred-height; y: 0; padding-top: 8px; spacing: 12px; @children } }
+}
+
+component Setup inherits Flickable {
+    mouse-drag-pan-enabled: false;
+    content-height: Math.max(self.height, all.preferred-height + 80px);
+    all := VerticalLayout {
+        x: 12px; y: 84px; width: Math.min(root.width - 40px, 640px); alignment: start;
+        Text { text: "Your Spotify, without the weight"; font-family: "Rs Title"; font-size: 34px; letter-spacing: -1px; wrap: word-wrap; }
+        Text { text: "Spotify lets you do this with your own Premium account. It takes about five minutes, once."; color: Look.grey; font-size: 15px; wrap: word-wrap; }
+        Rectangle { height: 28px; }
+        Step {
+            no: 0; title: "Make your own Spotify app"; about: "On Spotify’s page, press Create app. Any name will do. Tick Web API, and put this in as the Redirect URI:";
+            HorizontalLayout { spacing: 10px; alignment: start;
+                Rectangle { width: 260px; height: 44px; border-radius: 22px; background: #141416; uri := TextInput { x: 20px; width: 220px; height: 100%; vertical-alignment: center; read-only: true; single-line: true; text: Spot.back-to; font-size: 14px; color: white; } }
+                Pill { property <bool> done; text: self.done ? "Copied" : "Copy"; clicked => { uri.select-all(); uri.copy(); uri.clear-selection(); self.done = true; } }
+                Pill { text: "Open Spotify’s page"; strong: true; clicked => { Spot.page("app"); } }
+            }
+            HorizontalLayout { spacing: 10px;
+                id := Field { hint: "Client ID, from your app’s Settings there"; done(t) => { Spot.set-client(t); } }
+                Pill { horizontal-stretch: 0; text: "Next"; clicked => { Spot.set-client(id.text); } }
+            }
+        }
+        Step {
+            no: 1; title: "Sign in"; about: "Spotify opens in your browser. Deadwax never sees your password.";
+            HorizontalLayout { alignment: start; Pill { text: Spot.waiting ? "Waiting for your browser…" : "Sign in with Spotify"; strong: !Spot.waiting; clicked => { Spot.sign-in(); } } }
+        }
+        Step {
+            no: 2; title: "Get Spotify’s player"; about: "It’s called Soloist and has no window. Download the one for Windows, unpack it, then show Deadwax where soloist.exe is.";
+            HorizontalLayout { alignment: start; spacing: 10px;
+                Pill { text: "Open the download page"; strong: true; clicked => { Spot.page("player"); } }
+                Pill { text: "Choose soloist.exe"; clicked => { Spot.choose-player(); } }
+            }
+        }
+        Step {
+            no: 3; title: "Give the player its key"; about: "Spotify makes one just for you. Copy it there and paste it here.";
+            HorizontalLayout { alignment: start; Pill { text: "Open the key page"; strong: true; clicked => { Spot.page("key"); } } }
+            HorizontalLayout { spacing: 10px;
+                key := Field { hint: "Soloist key"; hidden-text: true; done(t) => { Spot.set-key(t); } }
+                Pill { horizontal-stretch: 0; text: "Next"; clicked => { Spot.set-key(key.text); } }
+            }
+        }
+        Step { no: 4; title: "Say hello"; about: "Open Spotify on your phone or this computer, on the same network. In its list of devices, pick “Deadwax”. Only this once."; }
+        if Spot.note != "": Text { text: Spot.note; color: white; font-family: "Rs Text Medium"; font-size: 15px; wrap: word-wrap; }
+        if Spot.step > 0: HorizontalLayout { alignment: start; padding-top: 12px;
+            again := Text { text: "Start over"; color: at.has-hover ? white : Look.grey; at := TouchArea { mouse-cursor: pointer; clicked => { Spot.leave(); } } }
+        }
+    }
+}
+
+component SpotTab {
+    in property <string> text;
+    in property <bool> on;
+    in property <float> small: 1;
+    callback clicked();
+    width: label.preferred-width; height: 44px;
+    accessible-role: tab; accessible-label: root.text; accessible-item-selected: root.on; accessible-action-default => { root.clicked(); }
+    label := Text { x: 0; text: root.text; font-family: root.on ? "Rs Title" : "Rs Narrow"; font-size: (root.on ? 22px : 24px) * root.small; letter-spacing: root.on ? -0.5px : 0; color: root.on || t.has-hover ? white : Look.grey; }
+    t := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Cover {
+    in property <image> pic;
+    in property <bool> round;
+    in property <length> soft: 4px;
+    Rectangle { border-radius: root.round ? self.width / 2 : root.soft; background: #161618; clip: true; Image { width: 100%; height: 100%; source: root.pic; image-fit: contain; } }
+}
+
+component SongRow {
+    in property <SpotItem> e;
+    in property <bool> playing;
+    height: 56px;
+    property <bool> hot: t.has-hover || add.hover;
+    accessible-role: button; accessible-label: e.title + ", " + e.sub; accessible-action-default => { Spot.play(e.id); }
+    Rectangle { x: -12px; width: parent.width + 24px; border-radius: 6px; background: root.hot ? #101012 : transparent; }
+    Rectangle { x: 56px; y: parent.height - 1px; width: parent.width - 56px; height: 1px; background: Look.faint; }
+    t := TouchArea { mouse-cursor: pointer; clicked => { Spot.play(e.id); } }
+    Cover { x: 0; width: 42px; height: 42px; pic: e.pic; }
+    if root.hot || e.live: Icon { x: root.width - 132px; size: 16px; commands: e.live && root.playing ? Icons.pause : Icons.play; solid: !(e.live && root.playing); weight: e.live && root.playing ? 3.2 : 1.75; tint: white; }
+    VerticalLayout {
+        x: 56px; width: parent.width - 56px - 150px; alignment: center;
+        Text { text: e.title; font-family: "Rs Text Medium"; font-size: 15px; overflow: elide; color: e.live ? Look.accent : white; }
+        HorizontalLayout { spacing: 6px; alignment: start;
+            if e.explicit: VerticalLayout { alignment: center; Rectangle { width: 14px; height: 14px; border-radius: 2px; background: #8a8a90; Text { text: "E"; font-size: 10px; font-family: "Rs Text Semi"; color: black; } } }
+            Grey { text: e.sub; max-width: root.width - 230px; }
+        }
+    }
+    add := Btn { x: root.width - 96px; label: "Queue " + e.title; icon: Icons.plus; glyph: 18px; tint: Look.grey; opacity: root.hot ? 1 : 0; clicked => { Spot.queue(e.id); } }
+    Grey { x: root.width - self.width; text: e.len; }
+}
+
+// A cover, uncut, with its name under it.
+component CoverCard {
+    in property <SpotItem> c;
+    in property <length> side;
+    in property <bool> playing;
+    property <bool> hot: ct.has-hover || go.hover;
+    width: root.side; height: root.side + 60px;
+    accessible-role: button; accessible-label: c.title + ", " + c.sub; accessible-action-default => { Spot.open(c.id); }
+    Cover { y: 0; width: root.side; height: root.side; pic: c.pic; round: c.round; soft: 8px; }
+    Text { x: 0; y: root.side + 10px; width: parent.width - (root.hot || c.live ? 48px : 0px); text: c.title; font-family: "Rs Text Medium"; font-size: 15px; overflow: elide; color: c.live ? Look.accent : root.hot ? white : #e8e8ec; }
+    Grey { x: 0; y: root.side + 31px; width: parent.width - (root.hot || c.live ? 48px : 0px); text: c.sub; }
+    ct := TouchArea {
+        mouse-cursor: pointer; clicked => { Spot.open(c.id); }
+        pointer-event(e) => { if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { Spot.menu(c.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+    }
+    go := PlayBtn { x: root.side - 40px; y: root.side + 10px; size: 40px; visible: root.hot || c.live; live: c.live; playing: root.playing; what: c.title; clicked => { Spot.play-card(c.id); } }
+}
+
+// A shortcut on the front page: small, and quick to start.
+component Quick {
+    in property <SpotItem> c;
+    in property <bool> playing;
+    in property <bool> liked;
+    height: 64px;
+    property <bool> hot: qt.has-hover || go.hover;
+    function open() { if (root.liked) { Spot.pick-tab("Liked"); } else { Spot.open(c.id); } }
+    accessible-role: button; accessible-label: root.liked ? "Liked songs" : c.title; accessible-action-default => { root.open(); }
+    Rectangle { border-radius: 8px; border-width: 1px; border-color: root.hot ? Look.edge : Look.line; background: root.hot ? #1b1b1f : Look.panel; }
+    qt := TouchArea {
+        mouse-cursor: pointer; clicked => { root.open(); }
+        pointer-event(e) => { if (!root.liked && e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { Spot.menu(c.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+    }
+    if !root.liked: Cover { x: 8px; width: 48px; height: 48px; pic: c.pic; round: c.round; }
+    if root.liked: Rectangle { x: 8px; width: 48px; height: 48px; border-radius: 4px; background: white; Icon { size: 22px; commands: Icons.heart; solid: true; tint: black; } }
+    Text { x: 70px; width: parent.width - 70px - (go.visible ? 56px : 12px); text: root.liked ? "Liked songs" : c.title; font-family: "Rs Text Medium"; font-size: 15px; overflow: elide; color: c.live ? Look.accent : white; }
+    go := PlayBtn { x: parent.width - 48px; size: 38px; visible: !root.liked && (root.hot || c.live); live: c.live; playing: root.playing; what: c.title; clicked => { Spot.play-card(c.id); } }
+}
+
+component Title inherits Rectangle {
+    in property <string> text;
+    in property <string> tab;
+    height: 56px;
+    Head { x: 0; y: 8px; height: 40px; width: parent.width - 100px; text: root.text; font-size: 22px; }
+    Text { x: parent.width - self.width; y: 8px; height: 40px; vertical-alignment: center; text: "Show all"; font-size: 14px; color: all.has-hover ? white : Look.grey; }
+    all := TouchArea { x: parent.width - 90px; width: 90px; mouse-cursor: pointer; clicked => { Spot.pick-tab(root.tab); } accessible-role: button; accessible-label: "Show all of " + root.text; accessible-action-default => { Spot.pick-tab(root.tab); } }
+}
+
+component Front inherits VerticalLayout {
+    in property <int> across;
+    in property <length> cell;
+    in property <bool> playing;
+    property <int> cols: Math.clamp(Math.floor((root.width + 12px) / 270px), 2, 4);
+    property <length> one: (root.width - (root.cols - 1) * 12px) / root.cols;
+    property <int> quick: Spot.jump.length + 1;
+    alignment: start;
+    Text { height: 92px; text: Spot.hello; font-family: "Rs Wide"; font-size: Math.min(60px, root.width / 13); letter-spacing: -2.2px; vertical-alignment: center; }
+    Rectangle {
+        height: Math.ceil((Spot.loading ? 8 : root.quick) / root.cols) * 76px + 12px;
+        for i in Spot.loading ? 8 : 0: Rectangle { x: mod(i, root.cols) * (root.one + 12px); y: Math.floor(i / root.cols) * 76px; width: root.one; height: 64px; border-radius: 8px; background: Look.panel; }
+        if !Spot.loading: Quick { x: 0; y: 0; width: root.one; liked: true; playing: root.playing; }
+        for c[i] in Spot.jump: Quick { x: mod(i + 1, root.cols) * (root.one + 12px); y: Math.floor((i + 1) / root.cols) * 76px; width: root.one; c: c; playing: root.playing; }
+    }
+    if Spot.loading: Rectangle {
+        height: root.cell + 130px;
+        for i in root.across: Rectangle { x: i * (root.cell + 20px); y: 56px; width: root.cell; height: root.cell; border-radius: 8px; background: Look.panel; }
+    }
+    for part in Spot.rows: VerticalLayout {
+        Title { text: part.title; tab: part.tab; }
+        Rectangle {
+            height: root.cell + 76px;
+            for c[i] in part.cards: CoverCard { x: i * (root.cell + 20px); y: 0; visible: i < root.across; side: root.cell; c: c; playing: root.playing; }
+        }
+    }
+    if Spot.songs.length > 0: Title { text: "Liked songs"; tab: "Liked"; }
+    for s[i] in Spot.songs: SongRow { height: i < 6 ? 56px : 0px; visible: i < 6; e: s; playing: root.playing; }
+}
+
+export component SpotifyPage inherits Rectangle {
+    in property <bool> playing;
+    in property <length> spare;
+    property <length> box: Math.clamp(root.width - root.spare - 480px, 100px, 212px);
+    callback drag-window();
+    background: black; clip: true;
+    property <int> visit-no: Spot.visit-no;
+    changed visit-no => { flick.content-y = 0; }
+    property <int> across: Math.max(2, Math.floor((root.width - 40px + 20px) / 200px));
+    property <length> cell: (root.width - 40px - (root.across - 1) * 20px) / root.across;
+    property <length> front-h;
+    property <length> head: Spot.inside ? 240px : 0px;
+    property <length> cards-h: Math.ceil(Spot.cards.length / root.across) * (root.cell + 72px);
+    property <length> songs-y: root.head + root.cards-h + (Spot.cards.length > 0 && Spot.total > 0 ? 52px : 0px);
+    property <int> from: Math.max(0, Math.floor((-flick.content-y - root.songs-y) / 56px) - 4);
+    property <int> many: Math.ceil(root.height / 56px) + 8;
+    changed from => { Spot.window(root.from, root.many); }
+    changed many => { Spot.window(root.from, root.many); }
+    TouchArea { scroll-event(e) => { return accept; } }
+
+    if Spot.step < 5: Setup { width: 100%; height: 100%; }
+
+    flick := Flickable {
+        visible: Spot.step == 5; y: 88px; height: parent.height - self.y; mouse-drag-pan-enabled: false;
+        content-height: Spot.home ? Math.max(self.height, root.front-h + 40px) : Math.max(self.height, root.songs-y + Spot.total * 56px + 60px);
+        // Close to the end? Get the next part.
+        property <bool> low: -self.content-y > self.content-height - self.height - 700px;
+        changed low => { if (self.low) { Spot.more(); } }
+        changed content-height => { if (self.low) { Spot.more(); } }
+        Rectangle {
+            x: 12px; y: 0; width: flick.width - 40px; height: flick.content-height;
+            if Spot.inside: Rectangle {
+                y: 0; height: 208px;
+                Cover { x: 0; y: 0; width: 200px; height: 200px; pic: Spot.pic; round: Spot.round; soft: 8px; }
+                VerticalLayout {
+                    x: 228px; width: parent.width - self.x; height: 200px; alignment: end; spacing: 8px;
+                    Text { text: Spot.name; font-family: "Rs Title"; font-size: Spot.name.character-count > 28 ? 30px : 44px; letter-spacing: -1.2px; wrap: word-wrap; overflow: elide; max-height: 104px; }
+                    Grey { text: Spot.sub; font-size: 15px; }
+                    HorizontalLayout { spacing: 14px; alignment: start; padding-top: 6px;
+                        if Spot.can-play: PlayBtn { size: 52px; live: Spot.live; playing: root.playing; what: Spot.name; clicked => { Spot.play-all(); } }
+                        VerticalLayout { alignment: center; Pill { text: "Open Spotify"; clicked => { Spot.link(); } } }
+                        VerticalLayout { alignment: center; Pill { text: Lib.pinned ? "Unpin" : "Pin"; clicked => { Lib.pin-here(); } } }
+                    }
+                }
+            }
+            for c[i] in Spot.cards: CoverCard { x: mod(i, root.across) * (root.cell + 20px); y: root.head + Math.floor(i / root.across) * (root.cell + 72px); side: root.cell; c: c; playing: root.playing; }
+            if Spot.home: front := Front {
+                x: 0; y: 0; width: parent.width; height: self.preferred-height; across: root.across; cell: root.cell; playing: root.playing;
+                changed height => { root.front-h = self.height; }
+                init => { root.front-h = self.preferred-height; }
+            }
+            if Spot.cards.length > 0 && Spot.total > 0: Head { x: 0; y: root.songs-y - 52px; height: 48px; text: "Songs"; }
+            for s[i] in Spot.home ? [] : Spot.songs: SongRow { x: 0; y: root.songs-y + (Spot.first + i) * 56px; width: parent.width; e: s; playing: root.playing; }
+            if Spot.cards.length == 0 && Spot.total == 0 && !(Spot.home && (Spot.loading || Spot.rows.length > 0)): Grey { x: 0; y: root.head + 12px; font-size: 16px; text: Spot.loading ? "Getting it from Spotify…" : Spot.note != "" ? Spot.note : "Nothing here."; }
+        }
+    }
+
+    // Over the list, so that covers slide under it.
+    Rectangle {
+        y: 0; height: 84px; background: black;
+        if Spot.step == 5: Rectangle { x: 12px; y: 79px; width: root.width - 40px; height: 1px; background: Look.line; }
+        TouchArea { pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.drag-window(); } } }
+        Image { x: 12px; y: 33px; width: 106px; height: 29px; source: @image-url("spotify.png"); image-fit: contain; image-rendering: smooth; accessible-role: image; accessible-label: "Spotify"; }
+        if Spot.step == 5: HorizontalLayout {
+            x: 142px; y: 26px; height: 44px; spacing: root.width < 760px ? 12px : 19px; alignment: start; width: self.preferred-width;
+            for t in Spot.tabs: SpotTab { small: root.width < 760px ? 0.72 : 1; text: t; on: t == Spot.tab && Spot.query == "" && !Spot.inside; clicked => { find.text = ""; Spot.pick-tab(t); } }
+        }
+        if Spot.home && Spot.shelf && root.width > 900px: Pill { x: find.x - 44px - self.width - 12px; y: 26px; text: "My shelf"; clicked => { Spot.to-shelf(); } }
+        if Spot.step == 5: Rectangle {
+            x: find.x - 44px; y: 26px; width: root.box; height: 44px; border-radius: 22px; background: #141416; border-width: find.has-focus ? 2px : 0px; border-color: white;
+            Icon { x: 16px; size: 18px; commands: Icons.search; tint: Look.grey; }
+            if find.text == "": Text { x: 44px; text: root.box > 150px ? "Search Spotify" : "Search"; color: Look.grey; }
+        }
+        find := TextInput {
+            x: root.width - 28px - root.spare - root.box + 44px; y: 26px; width: root.box - 56px; height: 44px; visible: Spot.step == 5;
+            color: white; font-size: 14px; vertical-alignment: center; single-line: true; accessible-role: text-input; accessible-label: "Search Spotify";
+            accepted => { Spot.search(self.text); }
+            key-pressed(e) => { if (e.text == Key.Escape) { self.text = ""; Spot.search(""); self.clear-focus(); return accept; } return reject; }
+        }
+    }
+    if Spot.step == 5 && Spot.note != "" && (Spot.cards.length > 0 || Spot.total > 0): Rectangle {
+        y: root.height - 60px; x: 12px; width: words.preferred-width + 40px; height: 44px; border-radius: 22px; background: #1f1f23;
+        words := Text { text: Spot.note; font-size: 14px; }
+    }
+}

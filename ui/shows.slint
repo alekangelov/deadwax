@@ -1,0 +1,250 @@
+// Podcasts, audiobooks and videos.
+import { Look, Icons, Icon, Btn, Pill, Level } from "parts.slint";
+import { Lib, Card, Grey, Head, PlayBtn, Strip } from "pages.slint";
+
+export struct Ep {
+    id: int,
+    title: string,
+    about: string,
+    // "Show · 27 Dec · 38 min left"
+    line: string,
+    // How far along, or below 0 when not started.
+    share: float,
+    live: bool,
+    done: bool,
+    thumb: image,
+    tint: color,
+    // Download: 0 none, 1 done, between them on its way.
+    saved: float,
+}
+
+export struct Chapter { no: string, title: string, end: string, share: float, live: bool, done: bool }
+
+export global Cast {
+    in property <[Ep]> keep;
+    in property <[Card]> shows;
+    in property <[Ep]> fresh;
+    in property <string> note;
+
+    // The page of one show or book.
+    in property <string> about;
+    in property <bool> following;
+    in property <[Ep]> eps;
+    in property <int> first;
+    in property <int> total;
+    in property <[Chapter]> chapters;
+    in property <string> place;
+    in property <string> left;
+
+    // The book being read, cut into its chapters; the others below it.
+    in property <Card> lead;
+    in property <[float]> slices;
+    in property <[Card]> books;
+    in property <[Ep]> book-info;
+
+    callback play(int);
+    callback play-chapter(int);
+    callback window(int, int);
+    callback save(int);
+    callback more(int, length, length);
+    callback follow();
+    callback add();
+    callback refresh();
+}
+
+component Bar {
+    in property <float> share;
+    height: 4px;
+    Rectangle { background: #38383d; border-radius: 2px; Rectangle { x: 0; width: parent.width * Math.clamp(root.share, 0, 1); background: #d8d8dc; border-radius: 2px; } }
+}
+
+component EpRow {
+    in property <Ep> e;
+    in property <bool> playing;
+    height: 104px;
+    property <bool> hot: t.has-hover || go.hover || get.hover || more.hover;
+    accessible-role: button; accessible-label: e.title + ", " + e.line; accessible-action-default => { Cast.play(e.id); }
+    Rectangle { x: -12px; width: parent.width + 24px; border-radius: 2px; background: root.hot ? #101012 : transparent; }
+    t := TouchArea {
+        mouse-cursor: pointer; clicked => { Cast.play(e.id); }
+        pointer-event(ev) => { if (ev.button == PointerEventButton.right && ev.kind == PointerEventKind.down) { Cast.more(e.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+    }
+    go := PlayBtn { x: 0; y: 18px; size: 44px; dark: !(e.live && root.playing); live: e.live; playing: root.playing; what: e.title; clicked => { Cast.play(e.id); } }
+    VerticalLayout {
+        x: 60px; y: 16px; width: Math.min(parent.width - 60px - 100px, 760px); height: self.preferred-height; spacing: 4px;
+        Text { text: e.title; font-family: "Rs Text Medium"; font-size: 16px; overflow: elide; color: e.live ? Look.accent : e.done ? Look.grey : white; }
+        Text { text: e.about; color: #a8a8ae; font-size: 13px; overflow: elide; }
+        HorizontalLayout {
+            spacing: 12px; alignment: start; height: 18px;
+            Grey { text: e.line; vertical-alignment: center; font-size: 12px; }
+            if e.share >= 0 && !e.done: VerticalLayout { alignment: center; Bar { width: 110px; share: e.share; } }
+        }
+    }
+    get := Btn {
+        x: parent.width - 84px; size: 40px; opacity: root.hot || e.saved > 0 ? 1 : 0; glyph: 18px; icon: e.saved >= 1 ? Icons.check : Icons.save;
+        label: e.saved >= 1 ? "Downloaded. Delete the download of " + e.title : e.saved > 0 ? "Stop downloading " + e.title : "Download " + e.title;
+        tint: e.saved >= 1 ? Look.accent : Look.grey; clicked => { Cast.save(e.id); }
+    }
+    if e.saved > 0 && e.saved < 1: Bar { x: parent.width - 80px; y: parent.height / 2 + 20px; width: 32px; share: e.saved; }
+    more := Btn { x: parent.width - 40px; size: 40px; opacity: root.hot ? 1 : 0; glyph: 18px; weight: 3.4; icon: Icons.more; label: "More for " + e.title; tint: Look.grey; clicked => { Cast.more(e.id, self.absolute-position.x - 220px, self.absolute-position.y + 40px); } }
+}
+
+component KeepCard {
+    in property <Ep> e;
+    in property <bool> playing;
+    height: 92px;
+    accessible-role: button; accessible-label: e.title + ", " + e.line; accessible-action-default => { Cast.play(e.id); }
+    Rectangle { x: 0; width: 92px; height: 92px; background: e.tint; Image { width: 100%; height: 100%; source: e.thumb; image-fit: cover; } }
+    VerticalLayout {
+        x: 106px; width: parent.width - 106px - 56px; alignment: center; spacing: 5px;
+        Text { text: e.title; font-family: "Rs Text Medium"; font-size: 15px; overflow: elide; color: e.live ? Look.accent : white; }
+        Grey { text: e.line; }
+        Bar { share: e.share; }
+    }
+    TouchArea {
+        mouse-cursor: pointer; clicked => { Cast.play(e.id); }
+        pointer-event(ev) => { if (ev.button == PointerEventButton.right && ev.kind == PointerEventKind.down) { Cast.more(e.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+    }
+    PlayBtn { x: parent.width - 44px; size: 44px; dark: !(e.live && root.playing); live: e.live; playing: root.playing; what: e.title; clicked => { Cast.play(e.id); } }
+}
+
+export component PodcastsTab inherits Rectangle {
+    in property <bool> playing;
+    property <length> k: Cast.keep.length > 0 ? 176px : 0px;
+    property <length> s: Cast.shows.length > 0 ? 440px : 0px;
+    height: root.k + root.s + 60px + Cast.fresh.length * 104px;
+    if root.k > 0px: Head { x: 0; y: 0; height: 48px; text: "Keep listening"; }
+    for e[i] in Cast.keep: KeepCard { property <length> w: Math.min((root.width - 40px) / Math.clamp(Cast.keep.length, 1, 3), 440px); x: i * (self.w + 20px); y: 56px; width: self.w; e: e; playing: root.playing; }
+    if root.s > 0px: Head { x: 0; y: root.k; height: 48px; text: "Your shows"; }
+    if root.s > 0px: Strip { x: 0; y: root.k + 56px; width: root.width; height: 360px; cards: Cast.shows; playing: root.playing; }
+    if Cast.fresh.length > 0: Head { x: 0; y: root.k + root.s; height: 48px; text: "New episodes"; }
+    if Cast.shows.length > 0: Grey { x: root.width - self.width; y: root.k + root.s + 16px; text: Cast.note != "" ? Cast.note : "Look for new ones"; TouchArea { mouse-cursor: pointer; clicked => { Cast.refresh(); } } }
+    for e[i] in Cast.fresh: EpRow { x: 0; y: root.k + root.s + 52px + i * 104px; width: root.width; e: e; playing: root.playing; }
+    if Cast.shows.length == 0: VerticalLayout {
+        x: 0; y: root.k + 24px; width: Math.min(root.width, 520px); height: self.preferred-height; spacing: 16px; alignment: start;
+        Text { text: "No shows yet"; font-family: "Rs Title"; font-size: 32px; letter-spacing: -1px; }
+        Text { text: "Search for one by name, or paste the address of its feed."; font-size: 16px; color: Look.grey; wrap: word-wrap; }
+        HorizontalLayout { alignment: start; Pill { text: "Find a podcast"; strong: true; clicked => { Cast.add(); } } }
+    }
+}
+
+export component BooksTab inherits Rectangle {
+    in property <bool> playing;
+    property <int> across: root.width > 760px ? 2 : 1;
+    height: Cast.lead.id == "" ? 200px : 520px + Math.ceil(Cast.books.length / root.across) * 212px;
+    // The book you're in, one slice for each chapter.
+    if Cast.lead.id != "": Rectangle {
+        y: 0; height: 480px; clip: true;
+        Image { width: 100%; height: Math.max(self.width, 480px); y: (480px - self.height) * 0.4; source: Cast.lead.pic; image-fit: cover; }
+        if Cast.lead.pic.width == 0: Rectangle { background: Cast.lead.tint; }
+        for f[i] in Cast.slices: Rectangle {
+            property <length> w: (root.width + 4px) / Cast.slices.length;
+            x: i * self.w; width: self.w;
+            Rectangle { x: 0; width: parent.width - 4px; background: f >= 1 ? #000000b8 : f > 0 ? transparent : #00000070; }
+            Rectangle { x: parent.width - 4px; width: 4px; background: black; }
+            if f > 0 && f < 1: Rectangle { x: 0; y: parent.height - 3px; height: 3px; width: (parent.width - 4px) * f; background: Look.accent; }
+        }
+        Rectangle { background: @linear-gradient(180deg, #00000000 45%, #000000d8 100%); }
+        VerticalLayout {
+            x: 24px; y: 480px - 72px - self.height; height: self.preferred-height; width: root.width - 130px;
+            for l in Cast.lead.lines: Text { text: l; height: self.font-size * 0.94; font-family: "Rs Wide"; font-size: Math.min(56px, root.width * Cast.lead.k); letter-spacing: -0.035 * self.font-size; }
+        }
+        Text { x: 24px; y: 436px; width: root.width - 130px; text: Cast.lead.sub; font-size: 15px; color: #d8d8dc; overflow: elide; }
+        TouchArea {
+            mouse-cursor: pointer; clicked => { Lib.visit(Cast.lead.id); }
+            pointer-event(e) => { if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { Lib.card-menu(Cast.lead.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+        }
+        PlayBtn { x: parent.width - 80px; y: 480px - 80px; size: 56px; live: Cast.lead.live; playing: root.playing; what: Cast.lead.title; clicked => { Lib.play(Cast.lead.id); } }
+    }
+    for c[i] in Cast.books: Rectangle {
+        property <length> w: (root.width - (root.across - 1) * 28px) / root.across;
+        x: Math.mod(i, root.across) * (self.w + 28px); y: 520px + Math.floor(i / root.across) * 212px; width: self.w; height: 190px;
+        accessible-role: button; accessible-label: c.title; accessible-action-default => { Lib.visit(c.id); }
+        Rectangle { x: 0; width: 190px; background: c.tint; clip: true; Image { width: 100%; height: 100%; source: c.pic; image-fit: cover; } }
+        Text { x: 210px; y: 2px; width: parent.width - 210px; text: c.title; font-family: "Rs Text Semi"; font-size: 18px; color: c.live ? Look.accent : white; wrap: word-wrap; overflow: elide; height: 48px; vertical-alignment: top; }
+        Grey { x: 210px; y: 54px; width: parent.width - 210px; text: Cast.book-info[i].about; font-size: 14px; }
+        if Cast.book-info[i].share >= 0: Bar { x: 210px; y: 158px; width: parent.width - 280px; share: Cast.book-info[i].share; }
+        Grey { x: 210px; y: 170px; width: parent.width - 280px; text: Cast.book-info[i].line; }
+        TouchArea {
+            mouse-cursor: pointer; clicked => { Lib.visit(c.id); }
+            pointer-event(e) => { if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) { Lib.card-menu(c.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+        }
+        PlayBtn { x: parent.width - 48px; y: 142px; size: 44px; dark: true; live: c.live; playing: root.playing; what: c.title; clicked => { Lib.play(c.id); } }
+    }
+}
+
+// One show or one book.
+export component ShowPage inherits Rectangle {
+    in property <bool> playing;
+    in property <bool> book;
+    callback drag-window();
+    background: black; clip: true;
+    property <int> visit-no: Lib.visit-no;
+    changed visit-no => { flick.content-y = 0; }
+    property <length> top: 440px + about.height + (root.book ? 190px : 0px);
+    // Too narrow for the title beside the buttons.
+    property <bool> slim: root.width < 760px;
+    property <length> row-h: root.book ? 54px : 104px;
+    property <int> from: Math.max(0, Math.floor((-flick.content-y - root.top) / 104px) - 3);
+    property <int> many: Math.ceil(flick.height / 104px) + 6;
+    changed from => { if (!root.book) { Cast.window(root.from, root.many); } }
+    changed many => { if (!root.book) { Cast.window(root.from, root.many); } }
+    init => { if (!root.book) { Cast.window(root.from, root.many); } }
+    TouchArea { scroll-event(e) => { return accept; } }
+    flick := Flickable {
+        mouse-drag-pan-enabled: false;
+        content-height: Math.max(self.height, root.top + (root.book ? Cast.chapters.length : Cast.total) * root.row-h + 40px);
+        Rectangle {
+            property <length> w: Math.min(flick.width, 760px);
+            x: flick.width - self.w; y: 0; width: self.w; height: 380px; clip: true;
+            Image { width: parent.width; height: self.width; y: -(self.height - 380px) * 0.3; source: Lib.head; image-fit: cover; }
+            Rectangle { background: @linear-gradient(90deg, black 0%, #000000b0 22%, #00000000 60%); }
+            Rectangle { background: @linear-gradient(180deg, #00000000 36%, black 97%); }
+        }
+        TouchArea { y: 0; height: 60px; pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.drag-window(); } } }
+        VerticalLayout {
+            x: 12px; y: (root.slim ? 282px : 336px) - self.height; width: flick.width - 40px; height: self.preferred-height;
+            for l in Lib.lines: Text { text: l; height: self.font-size * 0.94; font-family: "Rs Wide"; font-size: Math.min(76px, (flick.width - 60px) * Lib.k); letter-spacing: -0.035 * self.font-size; }
+        }
+        Text { x: 12px; y: root.slim ? 290px : 348px; width: flick.width - (root.slim ? 40px : 360px); text: Lib.meta; font-size: 16px; color: #d8d8dc; overflow: elide; }
+        HorizontalLayout {
+            x: flick.width - 28px - self.width; y: 316px; height: 56px; width: self.preferred-width; spacing: 10px;
+            VerticalLayout { alignment: center; more := Btn { fill: #00000073; label: "More"; icon: Icons.more; weight: 3.4; clicked => { Lib.card-menu(Lib.here, self.absolute-position.x - 220px, self.absolute-position.y + 50px); } } }
+            if !root.book: VerticalLayout { alignment: center; Pill { text: Cast.following ? "Following" : "Follow"; strong: !Cast.following; clicked => { Cast.follow(); } } }
+            PlayBtn { size: 56px; live: Lib.here-live; playing: root.playing; what: Lib.name; clicked => { Lib.play(Lib.here); } }
+        }
+        about := Text { x: 12px; y: 404px; width: Math.min(flick.width - 60px, 760px); height: Cast.about == "" ? 0px : Math.min(self.preferred-height, 96px); text: Cast.about; font-size: 16px; color: #c4c4c9; wrap: word-wrap; overflow: elide; }
+        if root.book: Rectangle {
+            x: 12px; y: root.top - 170px; width: flick.width - 40px; height: 112px; clip: true;
+            Image { width: 100%; height: self.width; y: (112px - self.height) * 0.4; source: Lib.head; image-fit: cover; }
+            for c[i] in Cast.chapters: Rectangle {
+                property <length> w: (parent.width + 4px) / Cast.chapters.length;
+                x: i * self.w; width: self.w;
+                Rectangle { x: 0; width: parent.width - (Cast.chapters.length > 60 ? 1px : 4px); background: c.live ? transparent : c.done ? #000000c0 : #00000078; }
+                Rectangle { x: parent.width - self.width; width: Cast.chapters.length > 60 ? 1px : 4px; background: black; }
+                if c.live: Rectangle { x: 0; y: parent.height - 3px; height: 3px; width: parent.width - 4px; background: Look.accent; }
+                TouchArea { mouse-cursor: pointer; clicked => { Cast.play-chapter(i); } }
+            }
+        }
+        if root.book: Text { x: 12px; y: root.top - 50px; width: flick.width * 0.6; text: Cast.place; color: #d8d8dc; overflow: elide; }
+        if root.book: Grey { x: flick.width - 28px - self.width; y: root.top - 50px; text: Cast.left; font-size: 14px; }
+        if root.book: Rectangle {
+            x: 12px; y: root.top; width: flick.width - 40px; height: Cast.chapters.length * 54px;
+            for c[i] in Cast.chapters: Rectangle {
+                y: i * 54px; height: 54px;
+                accessible-role: button; accessible-label: c.title + ", " + c.end; accessible-action-default => { Cast.play-chapter(i); }
+                Rectangle { x: -12px; width: parent.width + 24px; border-radius: 2px; background: ct.has-hover ? #141416 : transparent; }
+                if !c.live: Grey { x: 0; text: c.no; font-size: 14px; }
+                if c.live: Level { x: 0; moving: root.playing; }
+                Text { x: 56px; width: parent.width - 280px; text: c.title; font-family: "Rs Text Medium"; font-size: 15px; color: c.live ? Look.accent : c.done ? Look.grey : white; overflow: elide; }
+                if c.share > 0 && c.live: Bar { x: parent.width - 220px; width: 110px; share: c.share; }
+                Grey { x: parent.width - self.width; text: c.end; font-size: 14px; }
+                ct := TouchArea { mouse-cursor: pointer; clicked => { Cast.play-chapter(i); } }
+            }
+        }
+        if !root.book: Rectangle {
+            x: 12px; y: root.top; width: flick.width - 40px; height: Cast.total * 104px;
+            for e[i] in Cast.eps: EpRow { x: 0; y: (Cast.first + i) * 104px; width: 100%; e: e; playing: root.playing; }
+        }
+    }
+}

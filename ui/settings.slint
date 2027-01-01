@@ -1,0 +1,205 @@
+// Settings: sound on the left, everything else on the right.
+import { Look, Icons, Icon, Btn, Pill, Slider, Switch } from "parts.slint";
+import { Grey, Head } from "pages.slint";
+import { Spot } from "spotify.slint";
+
+export global Prefs {
+    in property <bool> eq;
+    // Each band from 0 (-12 dB) to 1 (+12 dB).
+    in property <[float]> bands;
+    in property <[string]> gains;
+    in property <string> preset: "Flat";
+    in property <[string]> presets;
+    in property <float> fade;
+    in property <string> fade-text;
+    in property <bool> even;
+    in property <bool> autoplay: true;
+    in property <bool> silence;
+    in property <string> output;
+    callback flip(string);
+    callback band(int, float);
+    callback pick-preset(string);
+    callback set-fade(float);
+    callback pick-output(length, length);
+    callback drop-folder(string);
+}
+
+component Setting {
+    in property <string> name;
+    in property <string> about;
+    in property <bool> on;
+    callback flip();
+    height: Math.max(56px, words.preferred-height + 20px);
+    words := VerticalLayout {
+        x: 0; y: (parent.height - self.preferred-height) / 2; width: parent.width - 80px; height: self.preferred-height; spacing: 3px;
+        Text { text: root.name; font-family: "Rs Text Medium"; font-size: 15px; }
+        if root.about != "": Grey { text: root.about; wrap: word-wrap; overflow: clip; }
+    }
+    Switch { x: parent.width - self.width; label: root.name; on: root.on; clicked => { root.flip(); } }
+}
+
+component Band {
+    in property <float> value;
+    in property <string> name;
+    in property <string> gain;
+    in property <bool> on;
+    callback moved(float);
+    accessible-role: slider; accessible-label: root.name + " hertz"; accessible-value: root.gain;
+    accessible-action-increment => { root.moved(Math.min(1, root.value + 0.0417)); }
+    accessible-action-decrement => { root.moved(Math.max(0, root.value - 0.0417)); }
+    Rectangle { width: 2px; background: t.has-hover ? #4a4a50 : #26262a; }
+    Rectangle {
+        y: (parent.height - 14px) * (1 - root.value); width: 14px; height: 14px; border-radius: 7px; background: root.on ? white : #6a6a70;
+        border-width: keys.has-focus ? 3px : 0px; border-color: Look.accent;
+    }
+    if t.has-hover || t.pressed || keys.has-focus: Text { y: -20px; text: root.gain; font-size: 12px; color: #d0d0d4; }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.UpArrow) { root.moved(Math.min(1, root.value + 0.0417)); return accept; }
+            if (e.text == Key.DownArrow) { root.moved(Math.max(0, root.value - 0.0417)); return accept; }
+            return reject;
+        }
+    }
+    t := TouchArea {
+        mouse-cursor: ns-resize;
+        function at() -> float { return Math.clamp(1 - (self.mouse-y - 7px) / (self.height - 14px), 0, 1); }
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.moved(self.at()); } }
+        moved => { root.moved(self.at()); }
+        double-clicked => { root.moved(0.5); }
+    }
+}
+
+component Chip {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked();
+    height: 36px; min-width: label.preferred-width + 28px;
+    accessible-role: button; accessible-label: root.text; accessible-checked: root.on; accessible-action-default => { root.clicked(); }
+    Rectangle { border-radius: 18px; background: root.on ? white : t.has-hover ? #2b2b30 : #1b1b1e; label := Text { text: root.text; font-family: "Rs Text Medium"; color: root.on ? black : white; } }
+    t := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component KeyRow {
+    in property <string> name;
+    in property <string> key;
+    height: 36px;
+    Text { x: 0; text: root.name; color: #c4c4c9; }
+    Text { x: parent.width - self.width; text: root.key; font-family: "Rs Text Medium"; color: Look.grey; }
+}
+
+// A box around things that belong together.
+component Group inherits Rectangle {
+    border-width: 1px; border-color: Look.line; border-radius: 14px; background: Look.panel;
+    VerticalLayout { padding: 20px; padding-top: 10px; padding-bottom: 14px; @children }
+}
+
+export component SettingsPage inherits Rectangle {
+    in property <bool> light;
+    in property <[string]> folders;
+    in property <bool> scanning;
+    in property <string> scan-text;
+    callback set-light(bool);
+    callback add-folder();
+    callback drag-window();
+    background: black; clip: true;
+    property <bool> two: root.width > 900px;
+    property <length> column: root.two ? (root.width - 40px - 20px) / 2 : Math.min(root.width - 40px, 620px);
+    property <[string]> names: ["32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
+    TouchArea { scroll-event(e) => { return accept; } }
+    TouchArea { y: 0; height: 60px; pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.drag-window(); } } }
+    Text { x: 12px; y: 20px; text: "SETTINGS"; font-family: "Rs Wide"; font-size: 40px; letter-spacing: -1.4px; }
+    Flickable {
+        x: 12px; y: 92px; width: parent.width - 12px; height: parent.height - 92px; mouse-drag-pan-enabled: false;
+        content-height: root.two ? Math.max(sound.preferred-height, rest.preferred-height) : sound.preferred-height + rest.preferred-height;
+        sound := VerticalLayout {
+            x: 0; y: 0; width: root.column; height: self.preferred-height; padding-bottom: 32px; spacing: 16px; alignment: start;
+            Group {
+            Rectangle { height: 48px; Head { x: 0; height: 48px; text: "Equalizer"; } Switch { x: parent.width - self.width; label: "Equalizer"; on: Prefs.eq; clicked => { Prefs.flip("eq"); } } }
+            HorizontalLayout { alignment: start; spacing: 8px; padding-top: 4px; padding-bottom: 30px; for p in Prefs.presets: Chip { text: p; on: p == Prefs.preset; clicked => { Prefs.pick-preset(p); } } }
+            board := Rectangle {
+                height: 210px;
+                Rectangle { y: 90px; height: 1px; background: #26262a; }
+                Path {
+                    x: 0; y: 7px; width: board.width; height: 166px; viewbox-width: board.width / 1px; viewbox-height: 166;
+                    stroke: Prefs.eq ? Look.accent : #3a3a40; stroke-width: 2.5px; fill: transparent;
+                    MoveTo { x: board.width / 20px; y: (1 - Prefs.bands[0]) * 166; }
+                    CubicTo { control-1-x: 2*board.width/20px; control-1-y: (1 - Prefs.bands[0]) * 166; control-2-x: 2*board.width/20px; control-2-y: (1 - Prefs.bands[1]) * 166; x: 3*board.width/20px; y: (1 - Prefs.bands[1]) * 166; }
+                    CubicTo { control-1-x: 4*board.width/20px; control-1-y: (1 - Prefs.bands[1]) * 166; control-2-x: 4*board.width/20px; control-2-y: (1 - Prefs.bands[2]) * 166; x: 5*board.width/20px; y: (1 - Prefs.bands[2]) * 166; }
+                    CubicTo { control-1-x: 6*board.width/20px; control-1-y: (1 - Prefs.bands[2]) * 166; control-2-x: 6*board.width/20px; control-2-y: (1 - Prefs.bands[3]) * 166; x: 7*board.width/20px; y: (1 - Prefs.bands[3]) * 166; }
+                    CubicTo { control-1-x: 8*board.width/20px; control-1-y: (1 - Prefs.bands[3]) * 166; control-2-x: 8*board.width/20px; control-2-y: (1 - Prefs.bands[4]) * 166; x: 9*board.width/20px; y: (1 - Prefs.bands[4]) * 166; }
+                    CubicTo { control-1-x: 10*board.width/20px; control-1-y: (1 - Prefs.bands[4]) * 166; control-2-x: 10*board.width/20px; control-2-y: (1 - Prefs.bands[5]) * 166; x: 11*board.width/20px; y: (1 - Prefs.bands[5]) * 166; }
+                    CubicTo { control-1-x: 12*board.width/20px; control-1-y: (1 - Prefs.bands[5]) * 166; control-2-x: 12*board.width/20px; control-2-y: (1 - Prefs.bands[6]) * 166; x: 13*board.width/20px; y: (1 - Prefs.bands[6]) * 166; }
+                    CubicTo { control-1-x: 14*board.width/20px; control-1-y: (1 - Prefs.bands[6]) * 166; control-2-x: 14*board.width/20px; control-2-y: (1 - Prefs.bands[7]) * 166; x: 15*board.width/20px; y: (1 - Prefs.bands[7]) * 166; }
+                    CubicTo { control-1-x: 16*board.width/20px; control-1-y: (1 - Prefs.bands[7]) * 166; control-2-x: 16*board.width/20px; control-2-y: (1 - Prefs.bands[8]) * 166; x: 17*board.width/20px; y: (1 - Prefs.bands[8]) * 166; }
+                    CubicTo { control-1-x: 18*board.width/20px; control-1-y: (1 - Prefs.bands[8]) * 166; control-2-x: 18*board.width/20px; control-2-y: (1 - Prefs.bands[9]) * 166; x: 19*board.width/20px; y: (1 - Prefs.bands[9]) * 166; }
+                }
+                for b[i] in Prefs.bands: Band {
+                    x: i * board.width / 10; y: 0; width: board.width / 10; height: 180px; value: b; on: Prefs.eq; gain: Prefs.gains[i];
+                    name: root.names[i]; moved(v) => { Prefs.band(i, v); }
+                }
+                for n[i] in root.names: Grey { x: i * board.width / 10; width: board.width / 10; y: 190px; horizontal-alignment: center; text: n; font-size: 12px; }
+            }
+            }
+            Group {
+            Head { height: 48px; text: "Playback"; }
+            Rectangle {
+                height: 76px;
+                Text { x: 0; y: 8px; text: "Crossfade"; font-family: "Rs Text Medium"; font-size: 15px; }
+                Grey { x: parent.width - self.width; y: 9px; text: Prefs.fade-text; }
+                Slider { y: 36px; width: 100%; label: "Crossfade"; value: Prefs.fade; moved(v) => { Prefs.set-fade(v); } }
+            }
+            Setting { name: "Even volume"; about: "Quiet and loud songs play at the same level."; on: Prefs.even; flip => { Prefs.flip("even"); } }
+            Setting { name: "Autoplay"; about: "When the music runs out, carry on with songs that fit."; on: Prefs.autoplay; flip => { Prefs.flip("autoplay"); } }
+            Rectangle {
+                height: 60px;
+                accessible-role: button; accessible-label: "Sound output, " + Prefs.output;
+                Text { x: 0; text: "Sound output"; font-family: "Rs Text Medium"; font-size: 15px; }
+                Text { x: 130px; width: parent.width - 156px; horizontal-alignment: right; text: Prefs.output; color: #c4c4c9; overflow: elide; }
+                Icon { x: parent.width - 18px; size: 16px; commands: Icons.down; tint: Look.grey; }
+                TouchArea { mouse-cursor: pointer; clicked => { Prefs.pick-output(self.absolute-position.x + self.width - 264px, self.absolute-position.y + 50px); } }
+            }
+            }
+        }
+        rest := VerticalLayout {
+            x: root.two ? root.column + 20px : 0px; y: root.two ? 0px : sound.height; width: root.column; height: self.preferred-height; padding-bottom: 40px; spacing: 16px; alignment: start;
+            Group {
+            Head { height: 48px; text: "Music"; }
+            for f in root.folders: Rectangle {
+                height: 44px;
+                Text { x: 0; width: parent.width - 60px; text: f; font-family: "Rs Text Medium"; font-size: 15px; overflow: elide; }
+                Btn { x: parent.width - 40px; size: 40px; label: "Stop using " + f; icon: Icons.x; glyph: 16px; tint: Look.grey; clicked => { Prefs.drop-folder(f); } }
+            }
+            HorizontalLayout { padding-top: 8px; padding-bottom: 8px; alignment: start; Pill { text: "Add a folder"; clicked => { root.add-folder(); } } }
+            if root.scanning: Grey { height: 32px; text: root.scan-text; vertical-alignment: center; }
+            }
+            Group {
+            Head { height: 48px; text: "Podcasts and books"; }
+            Setting { name: "Skip silences"; about: "Shortens long pauses in speech."; on: Prefs.silence; flip => { Prefs.flip("silence"); } }
+            }
+            if Spot.ready: Group {
+            Head { height: 48px; text: "Spotify"; }
+            Rectangle {
+                height: 60px;
+                Text { x: 0; y: 10px; text: "Connected"; font-family: "Rs Text Medium"; font-size: 15px; }
+                Grey { x: 0; y: 32px; width: parent.width - 150px; text: "Removes your sign-in from this PC."; }
+                Pill { x: parent.width - self.width; text: "Disconnect"; clicked => { Spot.leave(); } }
+            }
+            }
+            Group {
+            Head { height: 48px; text: "Performance"; }
+            Setting { name: "Light mode"; about: "No animations, and about half the memory or less. Deadwax restarts to switch, and your song and queue carry on."; on: root.light; flip => { root.set-light(!root.light); } }
+            }
+            Group {
+            Head { height: 48px; text: "Keys"; }
+            KeyRow { name: "Play or pause"; key: "Space"; }
+            KeyRow { name: "Next, previous song"; key: "Ctrl →   Ctrl ←"; }
+            KeyRow { name: "Search"; key: "Ctrl K"; }
+            KeyRow { name: "Full view"; key: "F"; }
+            KeyRow { name: "Lyrics"; key: "L"; }
+            KeyRow { name: "Mini player"; key: "M"; }
+            KeyRow { name: "Back"; key: "Esc"; }
+            }
+        }
+    }
+}

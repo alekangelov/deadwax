@@ -1,0 +1,51 @@
+[package]
+name = "deadwax"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[features]
+# Lets tests steer the app over stdin and take pictures of it. Never on in a normal build.
+drive = []
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-skia-opengl", "renderer-skia-software", "accessibility", "unstable-winit-030"] }
+symphonia = { version = "0.6", features = ["mp3", "aac", "isomp4", "alac", "flac", "ogg", "vorbis", "wav", "pcm"] }
+cpal = "0.18"
+lofty = "0.26"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+rfd = "0.18"
+rtrb = "0.3"
+ttf-parser = "0.25"
+ureq = "3"
+rquickjs = "0.15"
+serde_json = "1"
+quick-xml = "0.41"
+sha2 = "0.10"
+getrandom = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Foundation", "Media", "Win32_System_WinRT", "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi", "Win32_Graphics_OpenGL", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Media_MediaFoundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Variant",
+] }
+
+[dev-dependencies]
+windows = { version = "0.62", features = ["Win32_System_ProcessStatus", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+slint-build = "1.19"
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "abort"
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 2

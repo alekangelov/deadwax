@@ -1,0 +1,275 @@
+// Small pieces shared by every screen.
+
+export struct Song {
+    id: int,
+    no: string,
+    title: string,
+    artist: string,
+    album: string,
+    len: string,
+    plays: string,
+    plays-n: string,
+    share: float,
+    liked: bool,
+    live: bool,
+    thumb: image,
+    tint: color,
+}
+
+export global Look {
+    in-out property <color> accent: #ffffff;
+    out property <color> grey: #96969c;
+    // Black is the floor. Panels and boxes sit on it, one shade up, with a line around them.
+    out property <color> panel: #101013;
+    out property <color> line: #2a2a2f;
+    out property <color> faint: #1b1b1f;
+    out property <color> edge: #4a4a52;
+    // Ticks a few times a second while sound plays; moves the little level bars.
+    in-out property <int> beat;
+    // Light mode: nothing animates, everything simply is where it belongs.
+    in-out property <bool> calm;
+}
+
+export global Icons {
+    out property <string> home: "M4 10.5L12 4l8 6.5V19a1 1 0 0 1 -1 1h-4.5v-6h-5v6H5a1 1 0 0 1 -1 -1Z";
+    out property <string> search: "M11 4a7 7 0 1 0 0.01 0ZM16.2 16.2L20 20";
+    out property <string> heart: "M12 20S3.5 15.2 3.5 9.2A4.4 4.4 0 0 1 12 7.4a4.4 4.4 0 0 1 8.5 1.8C20.5 15.2 12 20 12 20Z";
+    out property <string> pin: "M9 4h6l-0.8 6l3.3 3.5h-11l3.3 -3.5ZM12 13.5V20";
+    out property <string> plus: "M12 5v14M5 12h14";
+    out property <string> x: "M6.5 6.5l11 11M17.5 6.5l-11 11";
+    out property <string> play: "M8 5.5l10.5 6.5L8 18.5Z";
+    out property <string> pause: "M8 6v12M16 6v12";
+    out property <string> prev: "M18 6.5v11L9.5 12ZM6 6.5v11";
+    out property <string> next: "M6 6.5v11L14.5 12ZM18 6.5v11";
+    out property <string> shuffle: "M4 7h3c5 0 5 10 10 10h3M4 17h3c2 0 3.2 -1.6 4 -3.3M13.2 9.5C14 8 15.2 7 17 7h3M18 4.5L20.5 7L18 9.5M18 14.5l2.5 2.5l-2.5 2.5";
+    out property <string> repeat: "M5 11V9.5A2.5 2.5 0 0 1 7.5 7H19M16.5 4.5L19 7l-2.5 2.5M19 13v1.5a2.5 2.5 0 0 1 -2.5 2.5H5M7.5 19.5L5 17l2.5 -2.5";
+    out property <string> back: "M14.5 5.5L8 12l6.5 6.5";
+    out property <string> vol: "M4 10v4h3.5L12 18V6L7.5 10ZM15.5 9.5a3.6 3.6 0 0 1 0 5M18 7a7 7 0 0 1 0 10";
+    out property <string> muted: "M4 10v4h3.5L12 18V6L7.5 10ZM16 9.5l5 5M21 9.5l-5 5";
+    out property <string> min: "M6 12h12";
+    out property <string> max: "M7 7h10v10H7Z";
+    out property <string> gear: "M4 8h8.5M17.5 8H20M15 5.5a2.5 2.5 0 1 0 0.01 0ZM4 16h2.5M11.5 16H20M9 13.5a2.5 2.5 0 1 0 0.01 0Z";
+    out property <string> lib: "M4.5 4.5h6v6h-6ZM13.5 4.5h6v6h-6ZM4.5 13.5h6v6h-6ZM13.5 13.5h6v6h-6Z";
+    out property <string> more: "M6 12h0.01M12 12h0.01M18 12h0.01";
+    out property <string> words: "M4 7h16M4 12h10M4 17h13";
+    out property <string> cast: "M4 9V7a1.5 1.5 0 0 1 1.5 -1.5h13A1.5 1.5 0 0 1 20 7v10a1.5 1.5 0 0 1 -1.5 1.5H14M4 12.5a6 6 0 0 1 6 6M4 16a2.5 2.5 0 0 1 2.5 2.5";
+    out property <string> moon: "M19.5 14.2A8 8 0 1 1 9.8 4.5a6.3 6.3 0 0 0 9.7 9.7Z";
+    out property <string> shrink: "M4.5 9.5h5v-5M9.5 9.5L4.5 4.5M19.5 14.5h-5v5M14.5 14.5l5 5";
+    out property <string> grow: "M14.5 4.5h5v5M19.5 4.5L13.5 10.5M9.5 19.5h-5v-5M4.5 19.5l6 -6";
+    out property <string> mini: "M4 6h16v12H4ZM12.5 12h5v4h-5Z";
+    out property <string> check: "M5.5 12.5l4.5 4.5l8.5 -10";
+    out property <string> save: "M12 4.5v11M7 11l5 5l5 -5M5 19.5h14";
+    out property <string> chev: "M9.5 6l6 6l-6 6";
+    out property <string> down: "M6 9.5l6 6l6 -6";
+    out property <string> grip: "M9 6.5h0.01M15 6.5h0.01M9 12h0.01M15 12h0.01M9 17.5h0.01M15 17.5h0.01";
+    out property <string> folder: "M4 7a1 1 0 0 1 1 -1h4.5l2 2.5H19a1 1 0 0 1 1 1V18a1 1 0 0 1 -1 1H5a1 1 0 0 1 -1 -1Z";
+}
+
+export component Icon inherits Path {
+    in property <length> size: 20px;
+    in property <color> tint: white;
+    in property <bool> solid: false;
+    in property <float> weight: 1.75;
+    width: self.size;
+    height: self.size;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: self.tint;
+    stroke-width: self.size * self.weight / 24;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    fill: self.solid ? self.tint : transparent;
+}
+
+export component Btn {
+    in property <string> label;
+    in property <string> icon;
+    in property <length> glyph: 20px;
+    in property <color> tint: white;
+    in property <color> fill: transparent;
+    in property <bool> solid: false;
+    in property <float> weight: 1.75;
+    in property <bool> enabled: true;
+    in property <length> size: 44px;
+    out property <bool> hover: touch.has-hover;
+    callback clicked();
+    width: self.size;
+    height: self.size;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    scope := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    face := Rectangle {
+        border-radius: self.width / 2;
+        background: root.fill.alpha > 0 ? root.fill : touch.has-hover && root.enabled ? #1c1c1f : transparent;
+        border-width: scope.has-focus ? 2px : 0px;
+        border-color: white;
+        transform-scale-x: touch.pressed && root.fill.alpha > 0 ? 0.94 : 1;
+        transform-scale-y: self.transform-scale-x;
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            size: root.glyph;
+            commands: root.icon;
+            tint: root.tint;
+            solid: root.solid;
+            weight: root.weight;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Pill {
+    in property <string> text;
+    in property <bool> strong;
+    callback clicked();
+    height: 44px;
+    min-width: label.preferred-width + 44px;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    scope := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    Rectangle {
+        border-radius: 22px;
+        background: root.strong ? (touch.has-hover ? #dddddf : white) : (touch.has-hover ? #2b2b30 : #1f1f23);
+        border-width: scope.has-focus ? 2px : 0px;
+        border-color: root.strong ? #7a7a80 : white;
+        label := Text {
+            text: root.text;
+            color: root.strong ? black : white;
+            font-family: "Rs Text Semi";
+            font-size: 15px;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// Three level bars, the sign for "this one is playing".
+export component Level {
+    in property <color> tint: Look.accent;
+    in property <bool> moving;
+    width: 15px;
+    height: 14px;
+    for i in 3: Rectangle {
+        property <int> n: Math.mod(Look.beat * (i + 2) + i * 3, 5);
+        x: i * 6px;
+        width: 3px;
+        height: root.moving && !Look.calm ? parent.height * (0.3 + self.n * 0.17) : root.moving ? parent.height * (i == 1 ? 1 : i == 0 ? 0.6 : 0.4) : 4px;
+        y: parent.height - self.height;
+        background: root.tint;
+    }
+}
+
+// The seek bar shows how loud the song is, the volume bar is a plain line.
+export component Slider {
+    in property <float> value;
+    in property <bool> ticks;
+    in property <[float]> wave;
+    in property <length> tall: 28px;
+    in property <string> label;
+    out property <bool> held: touch.pressed;
+    property <float> drag;
+    out property <bool> over: touch.has-hover || touch.pressed;
+    property <float> shown: Math.clamp(root.held ? root.drag : root.value, 0, 1);
+    // Fires while dragging for live controls, and once on release for the rest.
+    callback moved(float);
+    callback released(float);
+    height: root.tall;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: Math.round(root.shown * 100);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-value-step: 5;
+    accessible-action-increment => { root.nudge(0.05); }
+    accessible-action-decrement => { root.nudge(-0.05); }
+    function nudge(d: float) { root.moved(Math.clamp(root.value + d, 0, 1)); root.released(Math.clamp(root.value + d, 0, 1)); }
+
+    scope := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.LeftArrow) { root.nudge(-0.02); return accept; }
+            if (e.text == Key.RightArrow) { root.nudge(0.02); return accept; }
+            return reject;
+        }
+    }
+    // One bar for each part of the song, as tall as it is loud. What was played is lit.
+    if root.ticks: strip := Rectangle {
+        property <int> bars: Math.max(1, Math.floor((root.width + 2px) / 5px));
+        property <int> lit: Math.round(root.shown * self.bars);
+        property <float> per: 200 / self.bars;
+        for i in strip.bars: Rectangle {
+            property <int> k: Math.floor(i * strip.per);
+            x: i * 5px; width: 3px; border-radius: 1.5px;
+            height: Math.max(4px, strip.height * Math.max(root.wave[self.k], root.wave[Math.min(199, self.k + 1)]));
+            background: i < strip.lit ? Look.accent : root.over ? #6c6c74 : #4a4a51;
+        }
+        // Where it is now.
+        Rectangle { x: Math.clamp(root.width * root.shown - 1px, 0px, root.width - 2px); width: 2px; border-radius: 1px; background: white; }
+    }
+    if !root.ticks: Rectangle {
+        y: 12px; height: 4px; border-radius: 2px; background: #38383d;
+        Rectangle { x: 0; width: parent.width * root.shown; border-radius: 2px; background: touch.has-hover ? white : #a5a5aa; }
+    }
+    if scope.has-focus: Rectangle { border-width: 2px; border-color: white; border-radius: 4px; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        function at() -> float { return Math.clamp(self.mouse-x / self.width, 0, 1); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.drag = self.at(); root.moved(root.drag); }
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.released(root.drag); }
+        }
+        moved => { root.drag = self.at(); root.moved(root.drag); }
+        scroll-event(e) => {
+            if (root.ticks) { return reject; }
+            root.nudge(e.delta-y > 0 ? 0.04 : -0.04);
+            return accept;
+        }
+    }
+}
+
+export component Switch {
+    in property <bool> on;
+    in property <string> label;
+    callback clicked();
+    width: 48px;
+    height: 28px;
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    scope := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    if scope.has-focus: Rectangle { x: -4px; y: -4px; width: 56px; height: 36px; border-radius: 18px; border-width: 2px; border-color: white; }
+    Rectangle {
+        border-radius: 14px;
+        background: root.on ? Look.accent : #2b2b30;
+        Rectangle { x: root.on ? 24px : 4px; width: 20px; height: 20px; border-radius: 10px; background: root.on ? black : white; }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
