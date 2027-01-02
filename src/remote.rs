@@ -45,6 +45,14 @@ pub struct Far {
     liked: bool,
     waiting: bool,
     stop: Arc<AtomicBool>,
+    /// Signing in was begun, so each step leads to the next by itself.
+    going: bool,
+    /// The step whose page was opened last.
+    opened: i32,
+    /// What the clipboard was at when it was last looked into.
+    copied: u32,
+    look: Timer,
+    looking: bool,
 
     cards: Vec<Thing>,
     songs: Vec<Thing>,
@@ -60,7 +68,7 @@ pub struct Far {
     fetch: Vec<(String, u32)>,
     idle: Timer,
     /// The front page: playlists, liked songs, albums and artists, and when they came.
-    home: Option<(std::time::Instant, [Vec<Thing>; 4])>,
+    home: Option<(Option<std::time::Instant>, [Vec<Thing>; 4])>,
     /// Where in `cards` each row of the front page is: its name, its tab, from and to.
     rows: Vec<(&'static str, &'static str, usize, usize)>,
 }
@@ -89,6 +97,151 @@ impl State {
         self.far.keyed = self.store.get("soloist-key").is_some();
         self.far.paired = self.store.get("soloist-paired").is_some();
         self.far.window = (0, 30);
+        // The front page as it was, until Spotify answers.
+        let mut all: [Vec<Thing>; 4] = Default::default();
+        for l in self.store.get("spot-home").unwrap_or_default().lines() {
+            if let Some((i, t)) = l.split_once(' ').and_then(|(i, t)| Some((i.parse::<usize>().ok().filter(|i| *i < 4)?, Thing::unpin(t)?))) {
+                all[i].push(t);
+            }
+        }
+        if self.far_step() == 5 && all.iter().any(|a| !a.is_empty()) {
+            self.far.home = Some((None, all));
+            self.far_keep_covers();
+        }
+    }
+
+    fn far_keep_covers(&self) {
+        let Some((_, all)) = &self.far.home else { return };
+        let urls = all.iter().flat_map(|a| a.iter().take(ROW)).map(|t| t.cover.clone()).chain(self.far_recent().into_iter().map(|t| t.cover));
+        spotify::keep_covers(self.store.dir.join("spot"), urls);
+    }
+
+    fn far_keep_home(&self) {
+        let Some((_, all)) = &self.far.home else { return };
+        let lines: Vec<String> = all.iter().enumerate().flat_map(|(i, a)| a.iter().take(ROW).map(move |t| format!("{i} {}", t.pin()))).collect();
+        self.store.set("spot-home", &lines.join("\n"));
+        self.far_keep_covers();
+    }
+
+    // ---- Signing in, one step leading to the next ----
+
+    fn far_refill(&mut self, app: &App) {
+        if let Place::Spotify(w) = self.pages.place.clone() {
+            self.fill_spot(app, &w);
+        }
+        self.far_next(app);
+    }
+
+    /// Opens what the next step needs, once.
+    fn far_next(&mut self, app: &App) {
+        let step = self.far_step();
+        if !self.far.going || step == self.far.opened {
+            return;
+        }
+        self.far.opened = step;
+        match step {
+            0 => spotify::browse(spotify::DASHBOARD),
+            1 => self.far_sign_in(app),
+            // It may have been downloaded before.
+            2 => self.far_look(true),
+            3 => spotify::browse(spotify::KEY_PAGE),
+            5 => {
+                self.far.going = false;
+                // Done: there it is. Unless the listener went elsewhere meanwhile.
+                let waiting = matches!(self.pages.place, Place::Spotify(_)) || (self.pages.place == Place::Home && self.lib.albums.is_empty());
+                if waiting {
+                    let _ = slint::invoke_from_event_loop(|| go(Place::Spotify(Where::home()), false));
+                }
+            }
+            _ => {}
+        }
+        self.far_watch();
+    }
+
+    fn far_client(&mut self, app: &App, id: &str) {
+        self.store.set("spotify-app", id);
+        app.global::<Spot>().set_step(self.far_step());
+        self.far_next(app);
+    }
+
+    /// Looks for what the listener copied or downloaded, while the page waits for it.
+    fn far_watch(&mut self) {
+        let wanted = |s: &State| (s.far.going && s.far_step() == 0) || s.far_step() == 2;
+        if !wanted(self) || self.far.look.running() {
+            return;
+        }
+        self.far.look.start(TimerMode::Repeated, Duration::from_millis(800), move || {
+            with(|s, app| {
+                if !wanted(s) || !matches!(s.pages.place, Place::Spotify(_)) {
+                    return s.far.look.stop();
+                }
+                if s.far_step() == 2 {
+                    return s.far_look(false);
+                }
+                let n = spotify::copied();
+                if n != s.far.copied || cfg!(feature = "drive") {
+                    s.far.copied = n;
+                    if let Some(id) = spotify::clipboard().filter(|t| spotify::is_client(t.trim())) {
+                        s.far_client(app, id.trim());
+                    }
+                }
+            });
+        });
+    }
+
+    /// Is the player there? If not, and `page`, opens where to get it.
+    fn far_look(&mut self, page: bool) {
+        if std::mem::replace(&mut self.far.looking, true) {
+            return;
+        }
+        let (dir, after) = (self.store.dir.clone(), self.store.get("soloist-old").and_then(|v| v.parse().ok()).unwrap_or(0));
+        std::thread::spawn(move || {
+            let got = spotify::find_player(&dir, after);
+            let _ = slint::invoke_from_event_loop(move || {
+                with(|s, app| {
+                    s.far.looking = false;
+                    match got {
+                        Some(exe) if s.far.exe.is_none() => {
+                            s.store.set("soloist", &exe.to_string_lossy());
+                            s.far.exe = Some(exe);
+                            app.global::<Spot>().set_note("".into());
+                            s.far_refill(app);
+                        }
+                        None if page => spotify::browse(spotify::PLAYER_PAGE),
+                        _ => {}
+                    }
+                });
+            });
+        });
+    }
+
+    fn far_sign_in(&mut self, app: &App) {
+        let Some(id) = self.store.get("spotify-app").filter(|_| !self.far.waiting) else { return };
+        self.far.waiting = true;
+        self.far.stop = Default::default();
+        let stop = self.far.stop.clone();
+        app.global::<Spot>().set_waiting(true);
+        app.global::<Spot>().set_note("".into());
+        std::thread::spawn(move || {
+            let got = spotify::sign_in(&id, spotify::browse, &stop);
+            let _ = slint::invoke_from_event_loop(move || {
+                with(|s, app| {
+                    if stop.load(Relaxed) {
+                        return;
+                    }
+                    s.far.waiting = false;
+                    app.global::<Spot>().set_waiting(false);
+                    match got {
+                        Ok(l) => {
+                            spotify::set_login(Some(l));
+                            s.keep_login();
+                            s.far_refill(app);
+                        }
+                        Err(why) => app.global::<Spot>().set_note(why.into()),
+                    }
+                });
+            });
+        });
     }
 
     fn keep_login(&self) {
@@ -111,14 +264,10 @@ impl State {
     /// The page, wherever in it we are.
     pub fn fill_spot(&mut self, app: &App, w: &Where) {
         let p = app.global::<Spot>();
-        if self.far_step() == 2 {
-            if let Some(exe) = spotify::find_player(&self.store.dir) {
-                self.store.set("soloist", &exe.to_string_lossy());
-                self.far.exe = Some(exe);
-            }
-        }
         let step = self.far_step();
         p.set_step(step);
+        p.set_going(self.far.going || step > 0);
+        self.far_watch();
         p.set_back_to(spotify::back_to(8898).into());
         p.set_waiting(self.far.waiting);
         // The front page alone doesn't need the player; it starts with the first song.
@@ -173,7 +322,7 @@ impl State {
         p.set_shelf(!self.lib.albums.is_empty());
         self.far.loading = self.far.home.is_none();
         self.lay_front(app);
-        if self.far.home.as_ref().is_some_and(|h| h.0.elapsed() < Duration::from_secs(300)) {
+        if self.far.home.as_ref().is_some_and(|h| h.0.is_some_and(|t| t.elapsed() < Duration::from_secs(300))) {
             return;
         }
         let ask = self.far.ask;
@@ -185,7 +334,11 @@ impl State {
                     let here = ask == s.far.ask;
                     let why = got.iter().find_map(|g| g.as_ref().err().cloned());
                     if got.iter().any(|g| g.is_ok()) {
-                        s.far.home = Some((std::time::Instant::now(), got.map(|g| g.map(|p| p.all).unwrap_or_default())));
+                        let old = s.far.home.take().map(|h| h.1).unwrap_or_default();
+                        let mut old = old.into_iter();
+                        // What didn't come stays as it was.
+                        s.far.home = Some((Some(std::time::Instant::now()), got.map(|g| { let was = old.next().unwrap_or_default(); g.map_or(was, |p| p.all) })));
+                        s.far_keep_home();
                     }
                     if !here {
                         return;
@@ -462,6 +615,7 @@ impl State {
                     if !yes {
                         self.store.unset("soloist-paired");
                     }
+                    self.far_next(app);
                     if let Place::Spotify(w) = self.pages.place.clone() {
                         self.fill_spot(app, &w);
                     }
@@ -510,6 +664,9 @@ impl State {
                 if code == Some(10) {
                     self.store.unset("soloist");
                     self.far.exe = None;
+                    let now = std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs());
+                    self.store.set("soloist-old", &now.to_string());
+                    self.far_watch();
                 }
                 if code == Some(1) && !self.far.paired {
                     self.store.unset("soloist-key");
@@ -717,7 +874,10 @@ impl State {
         self.far_stop(app);
         spotify::set_login(None);
         self.far.home = None;
-        for k in ["spot-recent", "spotify", "spotify-app", "soloist-key", "soloist-paired"] {
+        (self.far.going, self.far.opened) = (false, -1);
+        spotify::drop_covers();
+        app.global::<Spot>().set_going(false);
+        for k in ["spot-home", "spot-recent", "spotify", "spotify-app", "soloist-key", "soloist-paired"] {
             self.store.unset(k);
         }
         let dir = self.soloist();
@@ -754,6 +914,27 @@ fn turn(f: impl FnOnce(&mut Where, &State)) {
     }
 }
 
+/// Gives the key to Spotify's player.
+fn set_key(key: String) {
+    let to = with(|s, _| (s.far.exe.clone(), s.soloist()));
+    let Some((Some(exe), dir)) = to else { return };
+    with(|_, app| app.global::<Spot>().set_note("One moment…".into()));
+    std::thread::spawn(move || {
+        let done = spotify::set_key(&exe, &dir, &key);
+        let _ = slint::invoke_from_event_loop(move || {
+            with(|s, app| {
+                if let Err(why) = done {
+                    return app.global::<Spot>().set_note(why.into());
+                }
+                app.global::<Spot>().set_note("".into());
+                s.store.set("soloist-key", "1");
+                s.far.keyed = true;
+                s.far_refill(app);
+            });
+        });
+    });
+}
+
 pub fn wire(app: &App) {
     spotify::on_change(|_| {
         let _ = slint::invoke_from_event_loop(|| {
@@ -770,46 +951,24 @@ pub fn wire(app: &App) {
     });
     p.on_set_client(|id| {
         with(|s, app| {
-            let id = id.trim();
-            let good = id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit());
+            let good = spotify::is_client(id.trim());
             app.global::<Spot>().set_note(if good { "" } else { "A Client ID is 32 letters and digits." }.into());
             if good {
-                s.store.set("spotify-app", id);
-                app.global::<Spot>().set_step(s.far_step());
+                s.far_client(app, id.trim());
             }
         });
     });
-    p.on_sign_in(|| {
+    p.on_begin(|| {
         with(|s, app| {
-            let Some(id) = s.store.get("spotify-app").filter(|_| !s.far.waiting) else { return };
-            s.far.waiting = true;
-            s.far.stop = Default::default();
-            let stop = s.far.stop.clone();
-            app.global::<Spot>().set_waiting(true);
-            app.global::<Spot>().set_note("".into());
-            std::thread::spawn(move || {
-                let got = spotify::sign_in(&id, spotify::browse, &stop);
-                let _ = slint::invoke_from_event_loop(move || {
-                    with(|s, app| {
-                        if stop.load(Relaxed) {
-                            return;
-                        }
-                        s.far.waiting = false;
-                        app.global::<Spot>().set_waiting(false);
-                        match got {
-                            Ok(l) => {
-                                spotify::set_login(Some(l));
-                                s.keep_login();
-                                if let Place::Spotify(w) = s.pages.place.clone() {
-                                    s.fill_spot(app, &w);
-                                }
-                            }
-                            Err(why) => app.global::<Spot>().set_note(why.into()),
-                        }
-                    });
-                });
-            });
+            s.far.going = true;
+            s.far.opened = -1;
+            s.far.copied = spotify::copied();
+            app.global::<Spot>().set_going(true);
+            s.far_next(app);
         });
+    });
+    p.on_sign_in(|| {
+        with(|s, app| s.far_sign_in(app));
     });
     p.on_choose_player(|| {
         let Some(f) = rfd::FileDialog::new().add_filter("Spotify’s player", &["exe"]).set_title("Where is soloist.exe?").pick_file() else { return };
@@ -819,32 +978,17 @@ pub fn wire(app: &App) {
             if good {
                 s.store.set("soloist", &f.to_string_lossy());
                 s.far.exe = Some(f);
-                if let Place::Spotify(w) = s.pages.place.clone() {
-                    s.fill_spot(app, &w);
-                }
+                s.far_refill(app);
             }
         });
     });
-    p.on_set_key(|key| {
-        let key = key.trim().to_string();
-        let to = with(|s, _| (s.far.exe.clone(), s.soloist()));
-        let Some((Some(exe), dir)) = to else { return };
-        std::thread::spawn(move || {
-            let done = spotify::set_key(&exe, &dir, &key);
-            let _ = slint::invoke_from_event_loop(move || {
-                with(|s, app| {
-                    if let Err(why) = done {
-                        return app.global::<Spot>().set_note(why.into());
-                    }
-                    app.global::<Spot>().set_note("".into());
-                    s.store.set("soloist-key", "1");
-                    s.far.keyed = true;
-                    if let Place::Spotify(w) = s.pages.place.clone() {
-                        s.fill_spot(app, &w);
-                    }
-                });
-            });
-        });
+    p.on_set_key(|key| set_key(key.trim().into()));
+    p.on_paste_key(|| {
+        let t = spotify::clipboard().map(|t| t.trim().to_string()).filter(|t| t.len() >= 16 && !t.contains(char::is_whitespace) && !t.contains("://") && !spotify::is_client(t));
+        match t {
+            Some(t) => set_key(t),
+            None => drop(with(|_, app| app.global::<Spot>().set_note("That isn’t a key. Copy it on Spotify’s page first.".into()))),
+        }
     });
     p.on_leave(|| {
         with(|s, app| s.far_forget(app));

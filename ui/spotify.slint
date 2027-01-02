@@ -34,6 +34,10 @@ export global Spot {
     in property <int> step;
     in property <bool> ready;
     in property <bool> waiting;
+    // Signing in was begun.
+    in property <bool> going;
+    callback begin();
+    callback paste-key();
     in property <string> note;
     in property <string> back-to;
     in property <string> player;
@@ -118,43 +122,47 @@ component Setup inherits Flickable {
     content-height: Math.max(self.height, all.preferred-height + 80px);
     all := VerticalLayout {
         x: 12px; y: 84px; width: Math.min(root.width - 40px, 640px); alignment: start;
-        Text { text: "Your Spotify, without the weight"; font-family: "Rs Title"; font-size: 34px; letter-spacing: -1px; wrap: word-wrap; }
-        Text { text: "Spotify lets you do this with your own Premium account. It takes about five minutes, once."; color: Look.grey; font-size: 15px; wrap: word-wrap; }
+        Text { text: Spot.going ? "Signing in" : "Your Spotify, without the weight"; font-family: "Rs Title"; font-size: 34px; letter-spacing: -1px; wrap: word-wrap; }
+        Rectangle { height: 6px; }
+        Text { text: Spot.going ? "Just follow your browser. Deadwax notices when a step is done and opens the next one." : "With your own Premium account. Once, for a few minutes, as Spotify has everyone get keys of their own. After that it’s just there."; color: Look.grey; font-size: 15px; wrap: word-wrap; }
         Rectangle { height: 28px; }
-        Step {
-            no: 0; title: "Make your own Spotify app"; about: "On Spotify’s page, press Create app. Any name will do. Tick Web API, and put this in as the Redirect URI:";
+        // Only here to be copied from.
+        uri := TextInput { height: 0px; opacity: 0; read-only: true; single-line: true; text: Spot.back-to; }
+        if !Spot.going: HorizontalLayout { alignment: start;
+            Pill { text: "Sign in with Spotify"; strong: true; clicked => { uri.select-all(); uri.copy(); uri.clear-selection(); Spot.begin(); } }
+        }
+        if Spot.going: Step {
+            no: 0; title: "Create an app on Spotify’s page"; about: "Any name will do. Paste into Redirect URI (the address is copied already), tick Web API and save. Then copy the Client ID it shows, and you’re through: Deadwax picks it up.";
             HorizontalLayout { spacing: 10px; alignment: start;
-                Rectangle { width: 260px; height: 44px; border-radius: 22px; background: #141416; uri := TextInput { x: 20px; width: 220px; height: 100%; vertical-alignment: center; read-only: true; single-line: true; text: Spot.back-to; font-size: 14px; color: white; } }
-                Pill { property <bool> done; text: self.done ? "Copied" : "Copy"; clicked => { uri.select-all(); uri.copy(); uri.clear-selection(); self.done = true; } }
-                Pill { text: "Open Spotify’s page"; strong: true; clicked => { Spot.page("app"); } }
+                Pill { property <bool> done; text: self.done ? "Copied" : "Copy the address again"; clicked => { uri.select-all(); uri.copy(); uri.clear-selection(); self.done = true; } }
+                Pill { text: "Open the page again"; clicked => { Spot.page("app"); } }
             }
             HorizontalLayout { spacing: 10px;
-                id := Field { hint: "Client ID, from your app’s Settings there"; done(t) => { Spot.set-client(t); } }
+                id := Field { hint: "Or paste the Client ID here"; done(t) => { Spot.set-client(t); } }
                 Pill { horizontal-stretch: 0; text: "Next"; clicked => { Spot.set-client(id.text); } }
             }
         }
-        Step {
-            no: 1; title: "Sign in"; about: "Spotify opens in your browser. Deadwax never sees your password.";
-            HorizontalLayout { alignment: start; Pill { text: Spot.waiting ? "Waiting for your browser…" : "Sign in with Spotify"; strong: !Spot.waiting; clicked => { Spot.sign-in(); } } }
+        if Spot.going: Step {
+            no: 1; title: "Say yes in your browser"; about: "Deadwax never sees your password.";
+            HorizontalLayout { alignment: start; Pill { text: Spot.waiting ? "Waiting for your browser…" : "Open it again"; strong: !Spot.waiting; clicked => { Spot.sign-in(); } } }
         }
-        Step {
-            no: 2; title: "Get Spotify’s player"; about: "It’s called Soloist and has no window. Download the one for Windows, unpack it, then show Deadwax where soloist.exe is.";
+        if Spot.going: Step {
+            no: 2; title: "Download Spotify’s player"; about: "Press Windows on Spotify’s page. That’s all: Deadwax finds the download and unpacks it. The player has no window of its own.";
             HorizontalLayout { alignment: start; spacing: 10px;
-                Pill { text: "Open the download page"; strong: true; clicked => { Spot.page("player"); } }
-                Pill { text: "Choose soloist.exe"; clicked => { Spot.choose-player(); } }
+                Pill { text: "Open the page"; clicked => { Spot.page("player"); } }
+                Pill { text: "I have it somewhere else"; clicked => { Spot.choose-player(); } }
             }
         }
-        Step {
-            no: 3; title: "Give the player its key"; about: "Spotify makes one just for you. Copy it there and paste it here.";
-            HorizontalLayout { alignment: start; Pill { text: "Open the key page"; strong: true; clicked => { Spot.page("key"); } } }
-            HorizontalLayout { spacing: 10px;
-                key := Field { hint: "Soloist key"; hidden-text: true; done(t) => { Spot.set-key(t); } }
-                Pill { horizontal-stretch: 0; text: "Next"; clicked => { Spot.set-key(key.text); } }
+        if Spot.going: Step {
+            no: 3; title: "Copy your key"; about: "Create one on Spotify’s page and copy it. It’s yours alone and stays on this PC.";
+            HorizontalLayout { alignment: start; spacing: 10px;
+                Pill { text: "Paste the key"; strong: true; clicked => { Spot.paste-key(); } }
+                Pill { text: "Open the page again"; clicked => { Spot.page("key"); } }
             }
         }
-        Step { no: 4; title: "Say hello"; about: "Open Spotify on your phone or this computer, on the same network. In its list of devices, pick “Deadwax”. Only this once."; }
+        if Spot.going: Step { no: 4; title: "Pick Deadwax in Spotify"; about: "Open Spotify on your phone or this PC, on the same network, and choose “Deadwax” in its list of devices. Only this once."; }
         if Spot.note != "": Text { text: Spot.note; color: white; font-family: "Rs Text Medium"; font-size: 15px; wrap: word-wrap; }
-        if Spot.step > 0: HorizontalLayout { alignment: start; padding-top: 12px;
+        if Spot.going: HorizontalLayout { alignment: start; padding-top: 12px;
             again := Text { text: "Start over"; color: at.has-hover ? white : Look.grey; at := TouchArea { mouse-cursor: pointer; clicked => { Spot.leave(); } } }
         }
     }

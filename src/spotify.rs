@@ -1,7 +1,7 @@
 //! Spotify, the official way: its Web API for the catalogue and the listener's library, and
 //! Spotify Soloist, Spotify's own player without a window, for the sound. The listener brings
-//! their own app from Spotify's developer page. Nothing from Spotify is written to disk except
-//! the sign-in, which only this Windows user can read.
+//! their own app from Spotify's developer page. What is written to disk: the sign-in, which only this
+//! Windows user can read, and the front page as it last was with its covers, until disconnecting.
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -23,7 +23,7 @@ pub type Res<T> = Result<T, String>;
 pub fn back_to(port: u16) -> String {
     format!("http://127.0.0.1:{port}/{}", if crate::library::place().1 { "rsify" } else { "deadwax" })
 }
-pub const DASHBOARD: &str = "https://developer.spotify.com/dashboard";
+pub const DASHBOARD: &str = "https://developer.spotify.com/dashboard/create";
 pub const KEY_PAGE: &str = "https://developer.spotify.com/dashboard/soloist";
 pub const PLAYER_PAGE: &str = "https://developer.spotify.com/personal/documentation/soloist/reference/downloads-and-updates";
 /// The name this computer goes by in Spotify's list of devices.
@@ -406,7 +406,16 @@ pub fn image(url: &str) -> Option<Vec<u8>> {
     if !url.starts_with("https://") {
         return None;
     }
-    AGENT.get(url).call().ok().filter(|r| r.status() == 200)?.body_mut().with_config().limit(8 << 20).read_to_vec().ok()
+    if let Some(b) = kept(url).and_then(|p| std::fs::read(p).ok()) {
+        return Some(b);
+    }
+    let b = AGENT.get(url).call().ok().filter(|r| r.status() == 200)?.body_mut().with_config().limit(8 << 20).read_to_vec().ok()?;
+    if let Some(p) = kept(url) {
+        // By way of another name, so that half a picture is never read.
+        let half = p.with_extension("new");
+        let _ = std::fs::write(&half, &b).and_then(|_| std::fs::rename(&half, &p));
+    }
+    Some(b)
 }
 
 /// What to play: a whole album or playlist from one of its songs on, or just some songs.
@@ -582,7 +591,7 @@ pub fn set_key(exe: &Path, dir: &Path, key: &str) -> Res<()> {
 
 /// Why the player ended, if there is something to say about it.
 pub fn ended(code: Option<i32>) -> Option<String> {
-    (code == Some(10)).then(|| "Spotify’s player is too old now. Get the newest one from Spotify’s page.".into())
+    (code == Some(10)).then(|| "Spotify’s player runs out every three months. Download the newest one and Deadwax takes it from there.".into())
 }
 
 impl Engine {
@@ -833,12 +842,142 @@ pub fn browse(url: &str) {
     }
 }
 
-/// Spotify's player, if it was unpacked somewhere obvious.
-pub fn find_player(dir: &Path) -> Option<PathBuf> {
-    let down = PathBuf::from(std::env::var_os("USERPROFILE")?).join("Downloads");
-    let mut all = vec![dir.join("soloist.exe"), down.join("soloist.exe")];
-    all.extend(std::fs::read_dir(&down).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().to_lowercase().starts_with("soloist")).map(|e| e.path().join("soloist.exe")));
-    all.into_iter().find(|p| p.is_file())
+/// Where downloads go.
+#[cfg(windows)]
+fn downloads() -> Option<PathBuf> {
+    #[cfg(any(test, feature = "drive"))]
+    if let Some(d) = std::env::var_os("RSIFY_TEST_DOWNLOADS") {
+        return Some(d.into());
+    }
+    use windows::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_Downloads, KF_FLAG_DEFAULT, SHGetKnownFolderPath}};
+    unsafe {
+        let p = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok()?;
+        let s = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as *const _));
+        s.map(PathBuf::from)
+    }
+}
+#[cfg(not(windows))]
+fn downloads() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("HOME")?).join("Downloads"))
+}
+
+/// Browsers note where a download came from. Only Spotify's own is unpacked without asking.
+fn from_spotify(note: &str) -> bool {
+    note.lines().any(|l| l.trim().strip_prefix("HostUrl=").is_some_and(|u| u.starts_with("https://soloist-builds.spotifycdn.com/")))
+}
+
+/// Spotify's player, if it was downloaded, unpacked or not. It is unpacked into `dir` then.
+/// Anything from before `after` (seconds since 1970) is known to be too old.
+pub fn find_player(dir: &Path, after: u64) -> Option<PathBuf> {
+    let fresh = |p: &Path| {
+        let m = std::fs::metadata(p).ok().filter(|m| m.is_file())?;
+        let born = m.created().or(m.modified()).ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+        (born >= after).then_some(())
+    };
+    let own = dir.join("soloist-app");
+    let down = downloads()?;
+    let named: Vec<PathBuf> = std::fs::read_dir(&down).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().starts_with("soloist"))).collect();
+    let mut all = vec![own.join("soloist.exe"), dir.join("soloist.exe"), down.join("soloist.exe")];
+    all.extend(named.iter().map(|p| p.join("soloist.exe")));
+    if let Some(p) = all.into_iter().find(|p| fresh(p).is_some()) {
+        return Some(p);
+    }
+    let zip = named.into_iter().find(|p| {
+        let note = || std::fs::read_to_string(format!("{}:Zone.Identifier", p.display())).unwrap_or_default();
+        p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && fresh(p).is_some() && from_spotify(&note())
+    })?;
+    // Into a folder of its own first, so that half of it never counts.
+    let new = dir.join("soloist-new");
+    let _ = std::fs::remove_dir_all(&new);
+    std::fs::create_dir_all(&new).ok()?;
+    let tar = PathBuf::from(std::env::var_os("SystemRoot")?).join("System32").join("tar.exe");
+    let done = quiet(&tar).arg("-xf").arg(&zip).arg("-C").arg(&new).stdout(Stdio::null()).stderr(Stdio::null()).status().ok()?;
+    if !done.success() || !new.join("soloist.exe").is_file() {
+        // Perhaps still on its way; the next look will tell.
+        let _ = std::fs::remove_dir_all(&new);
+        return None;
+    }
+    let _ = std::fs::remove_dir_all(&own);
+    std::fs::rename(&new, &own).ok()?;
+    Some(own.join("soloist.exe"))
+}
+
+/// What was copied last, and a number that changes with every copying.
+#[cfg(windows)]
+pub fn copied() -> u32 {
+    unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() }
+}
+#[cfg(windows)]
+pub fn clipboard() -> Option<String> {
+    #[cfg(any(test, feature = "drive"))]
+    if let Ok(t) = std::env::var("RSIFY_TEST_CLIPBOARD") {
+        return std::fs::read_to_string(t).ok();
+    }
+    use windows::Win32::{
+        Foundation::HGLOBAL,
+        System::{DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard}, Memory::{GlobalLock, GlobalSize, GlobalUnlock}},
+    };
+    unsafe {
+        OpenClipboard(None).ok()?;
+        let text = || {
+            let h = HGLOBAL(GetClipboardData(13).ok()?.0);
+            let p = GlobalLock(h) as *const u16;
+            if p.is_null() {
+                return None;
+            }
+            let all = std::slice::from_raw_parts(p, (GlobalSize(h) / 2).min(4096));
+            let t = String::from_utf16_lossy(all.split(|c| *c == 0).next().unwrap_or_default());
+            let _ = GlobalUnlock(h);
+            Some(t)
+        };
+        let t = text();
+        let _ = CloseClipboard();
+        t
+    }
+}
+#[cfg(not(windows))]
+pub fn copied() -> u32 {
+    0
+}
+#[cfg(not(windows))]
+pub fn clipboard() -> Option<String> {
+    None
+}
+
+pub fn is_client(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+// ---- The covers of the front page, kept so that it is there at once ----
+
+static KEPT: Mutex<Option<(PathBuf, std::collections::HashSet<String>)>> = Mutex::new(None);
+
+fn kept_name(url: &str) -> String {
+    Sha256::digest(url).iter().take(16).map(|b| format!("{b:02x}")).collect::<String>() + ".jpg"
+}
+
+/// Keeps these covers in `dir` from now on, and throws out all others.
+pub fn keep_covers(dir: PathBuf, urls: impl Iterator<Item = String>) {
+    let urls: std::collections::HashSet<String> = urls.filter(|u| !u.is_empty()).collect();
+    let names: std::collections::HashSet<String> = urls.iter().map(|u| kept_name(u)).collect();
+    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        if !names.contains(&*e.file_name().to_string_lossy()) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    let _ = std::fs::create_dir_all(&dir);
+    *KEPT.lock().unwrap() = Some((dir, urls));
+}
+
+pub fn drop_covers() {
+    if let Some((dir, _)) = KEPT.lock().unwrap().take() {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+fn kept(url: &str) -> Option<PathBuf> {
+    KEPT.lock().unwrap().as_ref().filter(|k| k.1.contains(url)).map(|k| k.0.join(kept_name(url)))
 }
 
 #[cfg(test)]
@@ -856,6 +995,28 @@ mod tests {
         assert_eq!(Login::read(&unlock(&shut).unwrap()).unwrap().refresh, "secret");
         assert_eq!(unlock("00ff"), None);
         assert!(call("GET", "https://evil.example/v1/me", None).is_err());
+    }
+
+    #[test]
+    fn only_spotifys_own_download_is_unpacked() {
+        assert!(from_spotify("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://soloist-builds.spotifycdn.com/soloist_release_windows_x86_64.zip\r\n"));
+        assert!(!from_spotify("[ZoneTransfer]\r\nReferrerUrl=https://soloist-builds.spotifycdn.com/\r\nHostUrl=https://soloist-builds.spotifycdn.com.evil.example/a.zip"));
+        assert!(!from_spotify(""));
+        assert!(is_client("0123456789abcdef0123456789abcdef") && !is_client("0123456789abcdef0123456789abcdeg") && !is_client("https://x"));
+    }
+
+    #[test]
+    fn kept_covers_come_and_go() {
+        let dir = std::env::temp_dir().join(format!("deadwax-covers-{}", std::process::id()));
+        keep_covers(dir.clone(), ["https://a/1".to_string(), String::new()].into_iter());
+        let p = kept("https://a/1").unwrap();
+        std::fs::write(&p, "x").unwrap();
+        assert!(kept("https://a/2").is_none());
+        assert_eq!(image("https://a/1").as_deref(), Some(&b"x"[..]));
+        keep_covers(dir.clone(), ["https://a/2".to_string()].into_iter());
+        assert!(!p.exists() && dir.exists());
+        drop_covers();
+        assert!(!dir.exists());
     }
 
     #[test]

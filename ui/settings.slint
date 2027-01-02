@@ -14,6 +14,7 @@ export global Prefs {
     in property <string> fade-text;
     in property <bool> even;
     in property <bool> autoplay: true;
+    in property <bool> tray: true;
     in property <bool> silence;
     in property <string> output;
     callback flip(string);
@@ -188,6 +189,7 @@ export component SettingsPage inherits Rectangle {
             }
             Group {
             Head { height: 48px; text: "Performance"; }
+            Setting { name: "Keep playing when closed"; about: "Closing the window while something plays leaves Deadwax by the clock, where it needs hardly any memory."; on: Prefs.tray; flip => { Prefs.flip("tray"); } }
             Setting { name: "Light mode"; about: "No animations, and about half the memory or less. Deadwax restarts to switch, and your song and queue carry on."; on: root.light; flip => { root.set-light(!root.light); } }
             }
             Group {

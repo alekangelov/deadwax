@@ -95,6 +95,8 @@ fn run(app: &App, line: &str) -> String {
                 "shelf" => p.invoke_to_shelf(),
                 "client" => p.invoke_set_client(v.into()),
                 "sign" => p.invoke_sign_in(),
+                "begin" => p.invoke_begin(),
+                "paste" => p.invoke_paste_key(),
                 "key" => p.invoke_set_key(v.into()),
                 "tab" => p.invoke_pick_tab(v.into()),
                 "search" => p.invoke_search(v.into()),
@@ -170,6 +172,8 @@ fn run(app: &App, line: &str) -> String {
             app.set_volume(n(0));
             app.global::<Now>().invoke_set_volume(n(0));
         }
+        "open" => crate::tray::open(app),
+        "seen" => return format!("visible={} playing={} size={:?}", app.window().is_visible(), app.get_playing(), app.window().size()),
         "win" => app.global::<Now>().invoke_win(rest.into()),
         "seek" => app.global::<Now>().invoke_seek(n(0)),
         "settings" => crate::pages::visit("settings"),

@@ -589,7 +589,7 @@ impl State {
         };
         let size = app.window().size();
         let size = (size.width.max(16), size.height.max(16));
-        if app.window().is_minimized() {
+        if app.window().is_minimized() || !app.window().is_visible() {
             // Nobody sees it: let the picture and its memory go. The sound carries on.
             self.casts.film = None;
             return;

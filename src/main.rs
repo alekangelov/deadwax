@@ -14,6 +14,7 @@ mod sound;
 mod remote;
 mod spotify;
 mod titles;
+mod tray;
 #[allow(dead_code)]
 mod video;
 mod wave;
@@ -109,6 +110,8 @@ struct State {
     weighing: bool,
     /// Close, then come straight back in the other mode.
     restart: bool,
+    /// How the window was when it went down to the clock.
+    maximized: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -702,6 +705,7 @@ impl State {
 
     fn show_time(&mut self, app: &App) {
         self.media.show(app);
+        tray::tell(app);
         if self.far.on {
             return self.far_time(app);
         }
@@ -1279,7 +1283,7 @@ fn wire(app: &App) {
             app.clone_strong()
         });
         if let Some(app) = app {
-            let _ = app.hide();
+            tray::quit(&app);
         }
     });
     app.on_add_folder(|| {
@@ -1402,9 +1406,17 @@ fn wire(app: &App) {
             "Minimise" => app.window().set_minimized(true),
             "Maximise" => app.window().set_maximized(!app.window().is_maximized()),
             _ => {
-                let _ = app.hide();
+                tray::close(&app);
             }
         }
+    });
+    let weak = app.as_weak();
+    app.window().on_close_requested(move || {
+        if let Some(app) = weak.upgrade() {
+            // Not from in here, where the window is still at work.
+            let _ = app.as_weak().upgrade_in_event_loop(|app| tray::close(&app));
+        }
+        slint::CloseRequestResponse::KeepWindowShown
     });
 }
 
@@ -1412,6 +1424,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Smooth by default. `--light` draws on the processor instead, in about half the memory.
     // The switch in Settings remembers the choice.
     let arg = |a: &str| std::env::args().any(|x| x == a);
+    // A hidden window gives everything back that it was drawn with. No other thread runs yet.
+    unsafe { std::env::set_var("SLINT_DESTROY_WINDOW_ON_HIDE", "1") };
     let store = Store::open()?;
     let light = arg("--light") || store.get("light").is_some_and(|v| v == "1");
     let backend = slint::BackendSelector::new().backend_name("winit".into()).renderer_name(if light { "skia-software" } else { "skia-opengl" }.into());
@@ -1429,6 +1443,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     backend.select()?;
     let app = App::new()?;
+    if !tray::only(&store.dir, &app, arg("--back")) {
+        return Ok(());
+    }
     app.set_light(light);
     app.global::<Look>().set_calm(light);
     let (pics, wanted) = channel::<Order>();
@@ -1499,6 +1516,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         light,
         weighing: false,
         restart: false,
+        maximized: false,
     };
     app.set_recs(ModelRc::from(state.recs.clone()));
     app.set_songs(ModelRc::from(state.songs.clone()));
@@ -1551,13 +1569,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if with(|s, _| !s.store.folders().is_empty()) == Some(true) {
         scan();
     }
-    // The window has to be up before it can take the buttons.
-    Timer::single_shot(Duration::from_millis(300), || {
-        with(|s, app| {
-            s.media = media::Media::start(app);
-            s.media.show(app);
-        });
+    with(|s, app| {
+        s.media = media::Media::start(app);
+        s.media.show(app);
     });
+    tray::watch(&app);
     // Shows are checked a little after the start, and then a few times a day.
     let shows_clock = Timer::default();
     Timer::single_shot(Duration::from_secs(8), || cast::refresh(4 * 3600));
@@ -1567,7 +1583,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if arg("--playing") {
         app.global::<Now>().invoke_toggle();
     }
-    slint::run_event_loop()?;
+    slint::run_event_loop_until_quit()?;
     with(|s, _| {
         s.casts = Default::default();
         s.far = Default::default();

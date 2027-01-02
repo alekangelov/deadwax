@@ -166,6 +166,29 @@ component Logo {
     Rectangle { x: 24px; y: 1px; width: 5px; height: 24px; border-radius: 2.5px; background: white; }
 }
 
+// Down by the clock, while the window is closed.
+export component Tray inherits SystemTrayIcon {
+    in property <string> song: "Deadwax";
+    in property <bool> playing;
+    callback open();
+    callback toggle();
+    callback next();
+    callback prev();
+    callback leave();
+    icon: @image-url("deadwax.png");
+    tooltip: root.song;
+    clicked => { root.open(); }
+    Menu {
+        MenuItem { title: "Open Deadwax"; activated => { root.open(); } }
+        MenuSeparator { }
+        MenuItem { title: root.playing ? "Pause" : "Play"; activated => { root.toggle(); } }
+        MenuItem { title: "Next"; activated => { root.next(); } }
+        MenuItem { title: "Previous"; activated => { root.prev(); } }
+        MenuSeparator { }
+        MenuItem { title: "Quit"; activated => { root.leave(); } }
+    }
+}
+
 export component App inherits Window {
     icon: @image-url("deadwax.png");
     title: root.now.title == "" ? "Deadwax" : root.now.title + " · " + root.now.artist;

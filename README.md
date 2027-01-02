@@ -18,6 +18,7 @@ Dead wax is the blank black ring at the end of a record, between the last song a
 - **Video files**, which stop drawing when you minimise and keep playing.
 - **Spotify**, with your own Premium account, through Spotify's own player. See below.
 - **YouTube, sound only.** Paste a link or search.
+- **Keeps playing when you close it**, down by the clock, with the window and its graphics gone.
 - **Media keys and headphone buttons**, and anything you like pinned to the sidebar.
 
 | | |
@@ -29,15 +30,17 @@ Dead wax is the blank black ring at the end of a record, between the last song a
 
 ## Memory
 
-Measured on one Windows 11 PC, private memory, playing or browsing:
+Measured on one Windows 11 PC with an NVIDIA card. "Reserved" is all memory the program asked for (private bytes). Most of it in normal mode belongs to the graphics driver.
 
-| | |
+| | Reserved |
 |---|---|
-| Light mode | about 20 to 50 MB |
-| Normal | about 70 to 150 MB |
+| Light mode | about 20 to 30 MB |
+| Light mode, window closed and playing | about 20 MB |
+| Normal | about 150 to 220 MB |
+| Normal, window closed and playing | about 130 to 140 MB |
 | Spotify's own player, only while you use Spotify | about 90 MB on top |
 
-Light mode is a switch in Settings. It turns off animations and draws without the graphics card.
+Task Manager shows much less than that after a while, as Deadwax lets Windows have back what it isn't using. Light mode is a switch in Settings. It turns off animations and draws without the graphics card.
 
 ## Install
 
@@ -49,19 +52,19 @@ This is an early version, and it has been tested on a single computer. [Tell me 
 
 ## Connecting Spotify
 
-It takes about five minutes, once, because Spotify wants every listener to bring their own keys. You need Premium. Deadwax walks you through it under **Library → Spotify**:
+Press **Sign in with Spotify** and follow your browser. It takes a few minutes, once, because Spotify wants every listener to bring their own keys. You need Premium. Deadwax notices when a step is done and opens the next one:
 
-1. Create an app on Spotify's developer page and paste its Client ID.
-2. Sign in, in your browser. Deadwax never sees your password.
-3. Download Spotify's own player, Soloist, and show Deadwax where it is. It may not be passed along with other apps.
-4. Paste your Soloist key.
+1. Create an app on Spotify's developer page and copy its Client ID. Deadwax picks it up.
+2. Say yes in your browser. Deadwax never sees your password.
+3. Download Spotify's own player, Soloist. Deadwax finds the download and unpacks it. It may not be passed along with other apps.
+4. Copy your Soloist key and press *Paste the key*.
 5. Pick *Deadwax* once in Spotify's device list.
 
-Soloist builds run out after 90 days; then you download a new one.
+Soloist builds run out after 90 days. Deadwax tells you, and picks up the new download by itself.
 
 ## Privacy
 
-There is no account, no tracking and no server of mine. Everything is kept in `%LOCALAPPDATA%\Deadwax`, and your Spotify sign-in is encrypted for your Windows user. Deadwax goes online for podcasts, YouTube and Spotify, when you use them, and to look for new episodes of shows you follow.
+There is no account, no tracking and no server of mine. Everything is kept in `%LOCALAPPDATA%\Deadwax`, and your Spotify sign-in is encrypted for your Windows user. Your Spotify front page and its covers are kept there too, so that it is there at once; disconnecting deletes them. Deadwax goes online for podcasts, YouTube and Spotify, when you use them, and to look for new episodes of shows you follow.
 
 Uninstalling leaves that folder alone. Delete it if you want everything gone.
 

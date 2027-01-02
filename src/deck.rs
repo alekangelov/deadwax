@@ -89,6 +89,7 @@ impl State {
         p.set_fade_text(if t.fade > 0.0 { format!("{:.0} s", t.fade).into() } else { "Off".into() });
         p.set_even(t.even);
         p.set_autoplay(t.autoplay);
+        p.set_tray(self.store.get("tray").is_none_or(|v| v != "0"));
         p.set_silence(t.silence);
         p.set_output(t.output.clone().unwrap_or("What Windows uses".into()).into());
         app.global::<Now>().set_speed(speed_name(t.speed).into());
@@ -301,6 +302,11 @@ pub fn wire(app: &App) {
     let p = app.global::<Prefs>();
     p.on_flip(|what| {
         with(|s, app| {
+            if what == "tray" {
+                let on = !app.global::<Prefs>().get_tray();
+                s.store.set("tray", if on { "1" } else { "0" });
+                return app.global::<Prefs>().set_tray(on);
+            }
             let t = &mut s.desk.tune;
             let v = match what.as_str() {
                 "eq" => &mut t.eq,

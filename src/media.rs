@@ -4,7 +4,7 @@
 use crate::Now;
 use crate::App;
 #[cfg(windows)]
-use slint::{ComponentHandle, winit_030::WinitWindowAccessor};
+use slint::ComponentHandle;
 
 #[derive(Default)]
 pub struct Media {
@@ -23,7 +23,6 @@ impl Media {
 
 #[cfg(windows)]
 impl Media {
-    /// Once the window is there; Windows ties the buttons to it.
     pub fn start(app: &App) -> Media {
         // Tests leave the listener's own buttons alone.
         if cfg!(feature = "drive") && std::env::var_os("RSIFY_TEST_MEDIA").is_none() {
@@ -37,20 +36,19 @@ impl Media {
     }
 
     fn hook(app: &App) -> windows::core::Result<windows::Media::SystemMediaTransportControls> {
-        use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
         use windows::{
             Foundation::TypedEventHandler,
             Media::{SystemMediaTransportControls, SystemMediaTransportControlsButton as B},
-            Win32::{Foundation::HWND, System::WinRT::ISystemMediaTransportControlsInterop},
-            core::{Error, factory},
+            Win32::{
+                System::WinRT::ISystemMediaTransportControlsInterop,
+                UI::WindowsAndMessaging::{CreateWindowExW, WINDOW_EX_STYLE, WS_POPUP},
+            },
+            core::{factory, w},
         };
-        let at = app.window().with_winit_window(|w| match w.window_handle().ok()?.as_raw() {
-            RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
-            _ => None,
-        });
-        let at = at.flatten().ok_or_else(Error::empty)?;
+        // Windows ties the buttons to a window. This one is never seen, and stays when the real one goes.
+        let at = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("Static"), w!("Deadwax"), WS_POPUP, 0, 0, 0, 0, None, None, None, None)? };
         let way = factory::<SystemMediaTransportControls, ISystemMediaTransportControlsInterop>()?;
-        let to: SystemMediaTransportControls = unsafe { way.GetForWindow(HWND(at as *mut _))? };
+        let to: SystemMediaTransportControls = unsafe { way.GetForWindow(at)? };
         to.SetIsEnabled(true)?;
         to.SetIsPlayEnabled(true)?;
         to.SetIsPauseEnabled(true)?;
