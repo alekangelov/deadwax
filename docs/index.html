@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deadwax, a music player for Windows</title>
+<meta name="description" content="A true-black music player for Windows. Your files, podcasts, audiobooks and Spotify, without a browser inside. Free and open source.">
+<meta name="theme-color" content="#000000">
+<meta property="og:title" content="Deadwax">
+<meta property="og:description" content="A true-black music player for Windows, without a browser inside. Free and open source.">
+<meta property="og:image" content="https://alekangelov.github.io/deadwax/shelf.png">
+<meta property="og:url" content="https://alekangelov.github.io/deadwax/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="site/icon.png">
+<link rel="preload" href="site/wide.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: Wide; src: url(site/wide.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Title; src: url(site/title.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Narrow; src: url(site/narrow.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Body; src: url(site/text.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Body; font-weight: 600; src: url(site/semi.woff2) format("woff2"); font-display: swap; }
+:root { --grey: #97979f; --line: #222226; --panel: #0c0c0e; --hue: #b69bff; --bar: 72px; --pad: clamp(18px, 4vw, 64px); }
+* { box-sizing: border-box; margin: 0; }
+html { background: #000; color: #fff; font: 17px/1.55 Body, system-ui, sans-serif; -webkit-font-smoothing: antialiased; scrollbar-width: none; }
+html::-webkit-scrollbar { display: none; }
+body { padding-bottom: var(--bar); overflow-x: hidden; }
+a { color: inherit; }
+img { display: block; max-width: 100%; height: auto; }
+:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+h1, h2 { font-family: Wide, sans-serif; font-weight: 400; text-transform: uppercase; line-height: .95; letter-spacing: -.02em; text-wrap: balance; }
+h2 { font-size: clamp(34px, 6vw, 92px); }
+.pill { display: inline-flex; align-items: center; min-height: 48px; padding: 0 24px; border-radius: 24px; background: #fff; color: #000; font-weight: 600; text-decoration: none; transition: background .15s; }
+.pill:hover { background: #d9d9de; }
+.grey { color: var(--grey); }
+
+/* The shelf */
+.shelf { display: flex; height: calc(100svh - var(--bar)); min-height: 560px; gap: 4px; }
+.spine { position: relative; flex: 0 0 clamp(56px, 6.2vw, 92px); overflow: hidden; background: var(--a); transition: flex-grow .55s cubic-bezier(.2, .8, .2, 1); }
+.spine.open { flex-grow: 1; }
+.art { position: absolute; inset: 0; background: linear-gradient(115deg, var(--a), var(--b)); }
+.art::before { content: ""; position: absolute; left: 50%; top: var(--y, 24%); width: min(34vh, 300px); aspect-ratio: 1; border-radius: 50%; background: var(--c); transform: translate(-50%, -50%); }
+.art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, #000 6%, #000c 38%, #0000 82%); }
+.spine > button { position: absolute; inset: 0; width: 100%; border: 0; background: none; color: #fff; cursor: pointer; z-index: 2; }
+.spine > button span { position: absolute; left: 50%; bottom: 24px; transform-origin: 0 50%; transform: rotate(-90deg); font: 400 clamp(30px, 3vw, 44px)/1 Narrow, sans-serif; text-transform: uppercase; white-space: nowrap; transition: opacity .2s; }
+.spine > button:hover { background: #ffffff1c; }
+.spine > button:focus-visible { outline-offset: -4px; }
+.spine.open > button { pointer-events: none; }
+.spine.open > button span { opacity: 0; }
+.inside { position: absolute; left: 0; bottom: 0; width: var(--open, 60vw); padding: var(--pad); padding-right: clamp(18px, 5vw, 90px); z-index: 3; opacity: 0; visibility: hidden; transition: opacity .15s, visibility .15s; }
+.spine.open .inside { opacity: 1; visibility: visible; transition: opacity .35s .2s, visibility 0s; }
+.inside h1, .inside h2 { font-size: min(calc(var(--open, 60vw) * .125), 17vh); }
+.inside p { max-width: 54ch; margin-top: 20px; font-size: clamp(16px, 1.35vw, 20px); text-wrap: pretty; }
+.go { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; margin-top: 28px; }
+
+section { padding: clamp(90px, 15vh, 190px) var(--pad) 0; }
+.shot { margin-top: clamp(32px, 6vh, 72px); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.shot img { width: 100%; }
+.lead { max-width: 58ch; margin-top: 24px; color: #c8c8ce; font-size: clamp(17px, 1.4vw, 21px); text-wrap: pretty; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(12px, 2vw, 28px); margin-top: clamp(12px, 2vw, 28px); }
+.pair .shot { margin: 0; }
+
+.sizes { margin-top: clamp(36px, 6vh, 72px); border-top: 1px solid var(--line); }
+.sizes div { display: grid; grid-template-columns: minmax(0, 22ch) 1fr auto; gap: 8px 28px; align-items: center; padding: 20px 0; border-bottom: 1px solid var(--line); }
+.sizes i { height: 26px; border-radius: 3px; background: #2b2b31; width: calc(var(--n) / 220 * 100%); }
+.sizes .best i { background: var(--hue); }
+.sizes b { font: 400 clamp(22px, 2.6vw, 38px)/1 Title, sans-serif; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.small { margin-top: 20px; max-width: 72ch; color: var(--grey); font-size: 15px; }
+
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 44px clamp(28px, 6vw, 110px); margin-top: clamp(36px, 6vh, 72px); }
+.facts h3 { font: 400 clamp(21px, 1.9vw, 28px)/1.15 Title, sans-serif; letter-spacing: -.02em; }
+.facts p { margin-top: 10px; color: #c8c8ce; max-width: 52ch; }
+
+/* The end of the record */
+.end { --w: clamp(1500px, 128vw, 1840px); position: relative; margin-top: clamp(100px, 18vh, 220px); padding: calc(var(--w) * .19 + 120px) 0 110px; overflow: hidden; }
+.disc { position: absolute; left: 50%; top: 0; width: var(--w); aspect-ratio: 1; transform: translateX(-50%); border-radius: 50%;
+  background: radial-gradient(closest-side, #000 0 62%, #1b1b1f 62.1% 62.4%, #0000 62.5%), repeating-radial-gradient(circle closest-side, #0a0a0c 0 .28%, #17171a .36% .5%); }
+.disc::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from -24deg, #0000, #ffffff14 24deg, #0000 48deg 180deg, #ffffff0d 204deg, #0000 228deg); -webkit-mask: radial-gradient(closest-side, #0000 62.4%, #000 62.5%); mask: radial-gradient(closest-side, #0000 62.4%, #000 62.5%); }
+.etch { position: absolute; inset: 19.5%; width: 61%; height: 61%; }
+.etch text { font: 400 15.5px Narrow, sans-serif; letter-spacing: 3.2px; fill: #7d7d86; text-transform: uppercase; }
+.last { position: relative; text-align: center; padding: 0 var(--pad); z-index: 2; }
+.last h2 { font-size: clamp(30px, 3.5vw, 54px); max-width: 11.5em; margin-inline: auto; }
+.last .lead { margin-inline: auto; max-width: 44ch; }
+.last .go { justify-content: center; }
+
+footer { padding: 40px var(--pad) 48px; color: var(--grey); font-size: 14px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 12px 40px; justify-content: space-between; }
+footer p { max-width: 84ch; }
+
+/* The page's own seek bar */
+.deck { position: fixed; inset: auto 0 0; height: var(--bar); z-index: 10; display: flex; align-items: center; gap: 18px; padding: 0 var(--pad); background: #000; border-top: 1px solid var(--line); }
+.deck button { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: #fff; cursor: pointer; display: grid; place-items: center; }
+.deck svg { width: 18px; height: 18px; }
+.deck button .pause, .deck.on button .play { display: none; }
+.deck.on button .pause { display: block; }
+.name { flex: none; width: 15ch; font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seek { position: relative; flex: 1; height: 44px; min-width: 0; }
+.seek canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.seek input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.seek:focus-within { outline: 2px solid #fff; outline-offset: 2px; border-radius: 4px; }
+.seek:focus-within:not(:has(:focus-visible)) { outline: 0; }
+.get { flex: none; font-weight: 600; font-size: 15px; text-underline-offset: 4px; }
+
+@media (max-width: 800px) {
+  .shelf { flex-direction: column; height: auto; min-height: 0; }
+  .spine { flex: none; height: 64px; transition: height .5s cubic-bezier(.2, .8, .2, 1); }
+  .spine.open { height: min(560px, calc(100svh - var(--bar) - 90px)); }
+  .spine > button span { left: var(--pad); bottom: auto; top: 50%; transform: translateY(-50%); font-size: 32px; }
+  .art::before { left: 78%; width: 210px; top: 30%; }
+  .spine:not(.open) .art::after { background: linear-gradient(90deg, #000c, #0000); }
+  .inside { width: 100%; }
+  .inside h1, .inside h2 { font-size: 12.4vw; }
+  .facts, .pair { grid-template-columns: minmax(0, 1fr); }
+  .sizes div { grid-template-columns: 1fr auto; }
+  .sizes i { grid-row: 2; grid-column: 1 / -1; height: 14px; }
+  .end { --w: 1300px; padding-top: calc(var(--w) * .19 + 90px); }
+  .etch text { font-size: 17px; }
+  .name { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<main>
+<div class="shelf" data-name="The shelf" data-hue="#b69bff">
+  <article class="spine open" style="--a:#5b2fd0;--b:#3c0a3e;--c:#d6f28c">
+    <div class="art"></div><button aria-expanded="true"><span>Deadwax</span></button>
+    <div class="inside"><h1>Deadwax</h1>
+      <p>A true-black music player for Windows. Your files, podcasts, audiobooks and Spotify, without a browser inside.</p>
+      <div class="go"><a class="pill" href="https://github.com/alekangelov/deadwax/releases/download/v0.2.0/Deadwax-0.2.0-setup.exe">Download for Windows</a><span class="grey">Free and open source. 14 MB.</span></div></div>
+  </article>
+  <article class="spine" style="--a:#d1304f;--b:#3a0f16;--c:#8ff0c4;--y:34%">
+    <div class="art"></div><button aria-expanded="false"><span>Your music</span></button>
+    <div class="inside"><h2>Your music</h2><p>MP3, FLAC, AAC, ALAC, Ogg Vorbis and WAV, lined up as spines like the ones you’re clicking. Gapless, with crossfade, a ten-band equalizer and lyrics. Your files stay where they are.</p></div>
+  </article>
+  <article class="spine" style="--a:#1f9a4d;--b:#06281a;--c:#f19ae0;--y:22%">
+    <div class="art"></div><button aria-expanded="false"><span>Spotify</span></button>
+    <div class="inside"><h2>Spotify</h2><p>Your playlists, liked songs and albums, with your own Premium account and through Spotify’s own player. Setting it up takes a few minutes, once.</p></div>
+  </article>
+  <article class="spine" style="--a:#2a63c9;--b:#0c1238;--c:#f6b98d;--y:40%">
+    <div class="art"></div><button aria-expanded="false"><span>Podcasts</span></button>
+    <div class="inside"><h2>Podcasts</h2><p>Search or paste a feed. Stream or download. Speed it up without the chipmunk voice, and skip the silences.</p></div>
+  </article>
+  <article class="spine" style="--a:#a98a1c;--b:#2b2206;--c:#9aa2f5;--y:28%">
+    <div class="art"></div><button aria-expanded="false"><span>Audiobooks</span></button>
+    <div class="inside"><h2>Books</h2><p>M4B files and folders of numbered chapters. Deadwax remembers where you were in each of them.</p></div>
+  </article>
+  <article class="spine" style="--a:#c2462a;--b:#33100a;--c:#8fe9f0;--y:36%">
+    <div class="art"></div><button aria-expanded="false"><span>YouTube, sound only</span></button>
+    <div class="inside"><h2>YouTube</h2><p>Paste a link or search, and get the sound without the video or the browser tab. Good for those three-hour mixes.</p></div>
+  </article>
+</div>
+
+<section data-name="Spotify" data-hue="#5fd890">
+  <h2>Spotify,<br>minus the weight</h2>
+  <p class="lead">What you played last, your playlists and your albums are there the moment you open it. Press sign in and follow your browser. Deadwax opens each step for you.</p>
+  <div class="shot"><img src="site/spotify.webp" width="1440" height="900" alt="Spotify’s home in Deadwax: shortcuts, playlists and albums on black, with the song that plays on the right"></div>
+</section>
+
+<section data-name="See the song" data-hue="#ffb37a">
+  <h2>See the song<br>before you hear it</h2>
+  <p class="lead">Every bar of the seek bar is as tall as the music is loud, so you can find the drop by looking. There’s one at the bottom of this page. Press play.</p>
+  <div class="shot"><img src="site/full.webp" width="1440" height="900" loading="lazy" alt="The full view: a large cover beside the song’s shape and what plays next"></div>
+  <div class="pair">
+    <div class="shot"><img src="site/artist.webp" width="1440" height="900" loading="lazy" alt="An artist’s page with their records"></div>
+    <div class="shot"><img src="site/records.webp" width="1440" height="900" loading="lazy" alt="A grid of records"></div>
+  </div>
+  <p class="small">The bands, covers and playlists in these pictures are made up.</p>
+</section>
+
+<section data-name="Memory" data-hue="#b69bff">
+  <h2>22 MB,<br>still playing</h2>
+  <p class="lead">Close the window and the music carries on from an icon by the clock. Turn on Light mode and that takes about as much memory as a few photos.</p>
+  <div class="sizes">
+    <div class="best" style="--n:22"><span>Light mode, closed and playing</span><i></i><b>22 MB</b></div>
+    <div style="--n:30"><span>Light mode, open</span><i></i><b>20–30 MB</b></div>
+    <div style="--n:140"><span>Normal, closed and playing</span><i></i><b>130–140 MB</b></div>
+    <div style="--n:220"><span>Normal, open</span><i></i><b>150–220 MB</b></div>
+  </div>
+  <p class="small">All memory Deadwax reserves (private bytes), measured on one Windows 11 PC with an NVIDIA card. Most of it in normal mode belongs to the graphics driver. Spotify’s own player adds about 90 MB, only while you use Spotify. Light mode draws without the graphics card and has no animations.</p>
+</section>
+
+<section data-name="Small print" data-hue="#8fd3ff">
+  <h2>Before you ask</h2>
+  <div class="facts">
+    <div><h3>Windows says it protected my PC</h3><p>Deadwax isn’t signed, as that costs money. Press “More info”, then “Run anyway”. Every release comes with checksums, and the code is there to read.</p></div>
+    <div><h3>Does it track me?</h3><p>No. There’s no account, no tracking and no server. Everything stays on your PC, and your Spotify sign-in is encrypted there.</p></div>
+    <div><h3>Do I need Spotify Premium?</h3><p>For the Spotify part, yes. Spotify also has everyone get free keys of their own. Everything else works without it.</p></div>
+    <div><h3>How finished is it?</h3><p>It’s early and has been tested on one computer. If something breaks, <a href="https://github.com/alekangelov/deadwax/issues">say so</a>.</p></div>
+  </div>
+</section>
+
+<section class="end" data-name="Dead wax" data-hue="#ffffff">
+  <div class="disc"><svg class="etch" viewBox="0 0 1000 1000" aria-hidden="true"><defs><path id="ring" d="M500 30a470 470 0 1 1-.1 0"/></defs><text><textPath href="#ring" textLength="2930">DW-020-A  ·  no browser inside  ·  cut in Rust  ·  played at home  ·  true black all the way down  ·  DW-020-A  ·  no browser inside  ·  cut in Rust  ·  played at home  ·  true black all the way down  ·  </textPath></text></svg></div>
+  <div class="last"><h2>The blank ring at the end of a record</h2>
+    <p class="lead">Between the last song and the label. That’s the dead wax, and it’s where people used to scratch their messages.</p>
+    <div class="go"><a class="pill" href="https://github.com/alekangelov/deadwax/releases/download/v0.2.0/Deadwax-0.2.0-setup.exe">Download for Windows</a><a href="https://github.com/alekangelov/deadwax/releases/latest">Portable zip</a><a href="https://github.com/alekangelov/deadwax">Source code</a></div>
+    <p class="small" style="margin-inline:auto">Windows 10 (1809) or 11, 64-bit</p></div>
+</section>
+</main>
+
+<footer>
+  <p>Deadwax isn’t made, endorsed or checked by Spotify or YouTube. Their names and logos are theirs. YouTube’s terms may not allow playing its sound this way; whether to use it is up to you.</p>
+  <p>GNU GPL 3. Typefaces: Archivo and Geist, <a href="site/OFL.txt">Open Font License</a>.</p>
+</footer>
+
+<div class="deck" role="group" aria-label="Play this page">
+  <button aria-label="Play this page"><svg class="play" viewBox="0 0 18 18"><path d="M4.5 2.2v13.6L15.5 9z"/></svg><svg class="pause" viewBox="0 0 18 18"><path d="M3.5 2.5h3.6v13H3.5zM10.9 2.5h3.6v13h-3.6z"/></svg></button>
+  <span class="name">The shelf</span>
+  <div class="seek"><canvas></canvas><input type="range" min="0" max="1000" value="0" aria-label="Place on this page"></div>
+  <a class="get" href="https://github.com/alekangelov/deadwax">GitHub</a>
+</div>
+
+<script>
+const $ = (s, e = document) => e.querySelector(s), all = (s, e = document) => [...e.querySelectorAll(s)];
+
+// The shelf: one spine is open at a time.
+const shelf = $('.shelf'), spines = all('.spine');
+const measure = () => shelf.style.setProperty('--open', innerWidth > 800 ? shelf.clientWidth - spines.slice(1).reduce((n, s) => n + parseFloat(getComputedStyle(s).flexBasis) + 4, 0) + 'px' : '100vw');
+spines.forEach(s => $('button', s).addEventListener('click', () => spines.forEach(o => { o.classList.toggle('open', o === s); $('button', o).setAttribute('aria-expanded', o === s); })));
+
+// The seek bar: the page is the song. Each part swells and fades like one.
+const deck = $('.deck'), canvas = $('canvas'), range = $('input'), name = $('.name'), parts = all('[data-name]');
+let bars = [], length = 1;
+const shape = () => {
+  measure();
+  length = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+  const k = devicePixelRatio || 1, w = canvas.clientWidth; canvas.width = w * k; canvas.height = canvas.clientHeight * k;
+  const n = Math.floor(w / 5); let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const from = parts.map(p => Math.max(0, p.getBoundingClientRect().top + scrollY - innerHeight * .5) / length);
+  bars = Array.from({ length: n }, (_, i) => {
+    const t = i / n, a = Math.max(0, from.findLastIndex(f => f <= t)), b = from[a + 1] ?? 1, x = (t - from[a]) / Math.max(.001, b - from[a]);
+    const loud = a === parts.length - 1 ? .5 * (1 - x) : Math.min(1, .3 + Math.sin(Math.PI * Math.min(1, x)) * .8);
+    return Math.max(.06, loud * (.5 + .5 * rnd()));
+  });
+  draw();
+};
+const draw = () => {
+  const c = canvas.getContext('2d'), k = devicePixelRatio || 1, h = canvas.height, at = Math.min(1, scrollY / length);
+  const now = parts.findLast(p => p.getBoundingClientRect().top < innerHeight * .5) || parts[0];
+  if (name.textContent !== now.dataset.name) name.textContent = now.dataset.name;
+  c.clearRect(0, 0, canvas.width, h);
+  bars.forEach((b, i) => { c.fillStyle = (i + .5) / bars.length <= at ? now.dataset.hue : '#3a3a41'; c.fillRect(i * 5 * k, h / 2 - b * h * .44, 2.5 * k, b * h * .88); });
+  c.fillStyle = '#fff'; c.fillRect(Math.min(canvas.width - 2 * k, at * canvas.width), h * .04, 2 * k, h * .92);
+  range.value = at * 1000; range.setAttribute('aria-valuetext', now.dataset.name);
+};
+addEventListener('scroll', draw, { passive: true }); addEventListener('resize', shape); addEventListener('load', shape); document.fonts.ready.then(shape); shape();
+range.addEventListener('input', () => { stop(); scrollTo(0, range.value / 1000 * length); });
+
+// Play: the page moves by itself, until you take over.
+let playing = false, last = 0, pos = 0;
+const step = t => { if (!playing) return; pos += Math.min(60, t - last) * .11; last = t; scrollTo(0, pos); pos >= length ? stop() : requestAnimationFrame(step); };
+const stop = () => { playing = false; deck.classList.remove('on'); $('button', deck).setAttribute('aria-label', 'Play this page'); };
+$('button', deck).addEventListener('click', () => {
+  if (playing) return stop();
+  playing = true; deck.classList.add('on'); $('button', deck).setAttribute('aria-label', 'Pause');
+  pos = scrollY >= length - 2 ? 0 : scrollY; last = performance.now(); requestAnimationFrame(step);
+});
+['wheel', 'touchmove'].forEach(e => addEventListener(e, stop, { passive: true }));
+addEventListener('keydown', e => { if (/^(Arrow|Page|Home|End)/.test(e.key)) stop(); });
+</script>
+</body>
+</html>

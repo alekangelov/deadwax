@@ -1,7 +1,7 @@
 <p align="center"><img src="ui/deadwax.png" width="112" alt=""></p>
 <h1 align="center">Deadwax</h1>
 <p align="center">A true-black music player for Windows. Your files, podcasts, audiobooks and Spotify, without a browser inside.</p>
-<p align="center"><a href="https://github.com/alekangelov/deadwax/releases/latest"><b>Download for Windows</b></a></p>
+<p align="center"><a href="https://github.com/alekangelov/deadwax/releases/latest"><b>Download for Windows</b></a> · <a href="https://alekangelov.github.io/deadwax/">Website</a></p>
 
 ![The shelf: one record open, the rest as spines](docs/shelf.png)
 
