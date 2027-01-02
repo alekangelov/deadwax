@@ -302,6 +302,11 @@ pub fn wire(app: &App) {
     let p = app.global::<Prefs>();
     p.on_flip(|what| {
         with(|s, app| {
+            if what == "update" {
+                let on = !app.global::<Prefs>().get_update();
+                s.store.set("update", if on { "1" } else { "0" });
+                return app.global::<Prefs>().set_update(on);
+            }
             if what == "tray" {
                 let on = !app.global::<Prefs>().get_tray();
                 s.store.set("tray", if on { "1" } else { "0" });

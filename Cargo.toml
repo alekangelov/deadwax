@@ -1,6 +1,6 @@
 [package]
 name = "deadwax"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
@@ -24,6 +24,7 @@ rquickjs = "0.15"
 serde_json = "1"
 quick-xml = "0.41"
 sha2 = "0.10"
+aws-lc-rs = "1"
 getrandom = "0.4"
 
 [target.'cfg(windows)'.dependencies]

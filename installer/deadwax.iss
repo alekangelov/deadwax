@@ -37,3 +37,12 @@ Name: "{autodesktop}\Deadwax"; Filename: "{app}\deadwax.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\deadwax.exe"; Description: "Start Deadwax"; Flags: nowait postinstall skipifsilent
+; After an update from within Deadwax, if it was asked to come back.
+Filename: "{app}\deadwax.exe"; Flags: nowait; Check: Back('quiet')
+Filename: "{app}\deadwax.exe"; Parameters: "--playing"; Flags: nowait; Check: Back('playing')
+
+[Code]
+function Back(how: String): Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|no}') = how;
+end;

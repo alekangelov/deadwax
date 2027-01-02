@@ -15,6 +15,7 @@ mod remote;
 mod spotify;
 mod titles;
 mod tray;
+mod update;
 #[allow(dead_code)]
 mod video;
 mod wave;
@@ -1574,6 +1575,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         s.media.show(app);
     });
     tray::watch(&app);
+    update::wire(&app);
     // Shows are checked a little after the start, and then a few times a day.
     let shows_clock = Timer::default();
     Timer::single_shot(Duration::from_secs(8), || cast::refresh(4 * 3600));
@@ -1591,6 +1593,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         s.store.listened(std::mem::take(&mut s.heard_for));
         s.save();
     });
+    let update = if with(|s, _| s.restart) == Some(true) { None } else { update::last() };
     // Dropping the state lets go of the speakers and the database before the next copy starts.
     let old = STATE.with(|s| s.borrow_mut().take());
     if let Some(s) = old.filter(|s| s.restart) {
@@ -1602,6 +1605,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             next.arg("--playing");
         }
         next.spawn()?;
+    }
+    if let Some(mut u) = update {
+        u.spawn()?;
     }
     Ok(())
 }

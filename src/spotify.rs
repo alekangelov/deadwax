@@ -837,7 +837,7 @@ pub fn browse(url: &str) {
         std::thread::spawn(move || AGENT.get(&url).call().map(|_| ()));
         return;
     }
-    if url.starts_with("https://developer.spotify.com/") || url.starts_with("https://accounts.spotify.com/") || url.starts_with("https://open.spotify.com/") {
+    if url.starts_with("https://developer.spotify.com/") || url.starts_with("https://accounts.spotify.com/") || url.starts_with("https://open.spotify.com/") || url.starts_with("https://github.com/alekangelov/deadwax/") {
         let _ = quiet(Path::new("rundll32.exe")).args(["url.dll,FileProtocolHandler", url]).spawn();
     }
 }

@@ -15,6 +15,10 @@ export global Prefs {
     in property <bool> even;
     in property <bool> autoplay: true;
     in property <bool> tray: true;
+    in property <bool> update: true;
+    in property <string> update-line;
+    in property <string> update-do;
+    callback update-press();
     in property <bool> silence;
     in property <string> output;
     callback flip(string);
@@ -191,6 +195,16 @@ export component SettingsPage inherits Rectangle {
             Head { height: 48px; text: "Performance"; }
             Setting { name: "Keep playing when closed"; about: "Closing the window while something plays leaves Deadwax by the clock, where it needs hardly any memory."; on: Prefs.tray; flip => { Prefs.flip("tray"); } }
             Setting { name: "Light mode"; about: "No animations, and about half the memory or less. Deadwax restarts to switch, and your song and queue carry on."; on: root.light; flip => { root.set-light(!root.light); } }
+            }
+            Group {
+            Head { height: 48px; text: "Updates"; }
+            Rectangle {
+                height: 60px;
+                Text { x: 0; y: 10px; text: "Deadwax"; font-family: "Rs Text Medium"; font-size: 15px; }
+                Grey { x: 0; y: 32px; width: parent.width - act.width - 16px; text: Prefs.update-line; }
+                act := Pill { x: parent.width - self.width; text: Prefs.update-do; clicked => { Prefs.update-press(); } }
+            }
+            Setting { name: "Update by itself"; about: "Looks for a new version on GitHub now and then, and puts it in when you close Deadwax."; on: Prefs.update; flip => { Prefs.flip("update"); } }
             }
             Group {
             Head { height: 48px; text: "Keys"; }

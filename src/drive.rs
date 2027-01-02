@@ -173,6 +173,11 @@ fn run(app: &App, line: &str) -> String {
             app.global::<Now>().invoke_set_volume(n(0));
         }
         "open" => crate::tray::open(app),
+        "update" => {
+            let p = app.global::<crate::Prefs>();
+            if rest == "press" { p.invoke_update_press() }
+            return format!("{} [{}]", p.get_update_line(), p.get_update_do());
+        }
         "seen" => return format!("visible={} playing={} size={:?}", app.window().is_visible(), app.get_playing(), app.window().size()),
         "win" => app.global::<Now>().invoke_win(rest.into()),
         "seek" => app.global::<Now>().invoke_seek(n(0)),

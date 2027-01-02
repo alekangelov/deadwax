@@ -1,10 +1,14 @@
 # Builds the installer and the portable zip on this computer, into dist\.
-# Needs Rust, Python and Inno Setup 6. Nothing is uploaded.
+# Needs Rust, Python, Inno Setup 6, OpenSSL (Git has it) and the key updates are signed with. Nothing is uploaded.
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $version = (Select-String Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'Inno Setup 6 is missing.' }
+$key = "$env:USERPROFILE\.deadwax\release-key.pem"
+if (-not (Test-Path $key)) { throw "The key for signing updates is missing: $key" }
+$openssl = @("$env:ProgramFiles\Git\usr\bin\openssl.exe", (Get-Command openssl -ErrorAction SilentlyContinue).Source) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+if (-not $openssl) { throw 'OpenSSL is missing.' }
 
 # Keeps the paths of this computer out of the program.
 $cargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
@@ -29,6 +33,19 @@ Compress-Archive $files "dist\$name.zip"
 & $iscc /Qp "/DVersion=$version" "/DFiles=$files" installer\deadwax.iss
 if ($LASTEXITCODE) { throw 'The installer could not be made.' }
 Push-Location dist
+# What installed copies look at: the newest version and its installer, signed.
+$setup = "Deadwax-$version-setup.exe"
+$note = [ordered]@{ version = $version; sha256 = (Get-FileHash $setup).Hash.ToLower(); size = (Get-Item $setup).Length } | ConvertTo-Json -Compress
+Set-Content latest.json $note -NoNewline
+& $openssl dgst -sha256 -sign $key -out latest.json.sig latest.json
+if ($LASTEXITCODE) { throw 'The update could not be signed.' }
+& $openssl ec -in $key -pubout -outform DER -out public.der 2>$null
+$public = [IO.File]::ReadAllBytes("$PWD\public.der") | Select-Object -Last 65
+Remove-Item public.der
+if (Compare-Object $public ([IO.File]::ReadAllBytes("$PSScriptRoot\src\release.pub")) -SyncWindow 0) { throw 'This key does not belong to src\release.pub.' }
+# The website offers this version.
+$site = "$PSScriptRoot\docs\index.html"
+Set-Content $site ((Get-Content $site -Raw) -replace 'download/v[\d.]+/Deadwax-[\d.]+-setup', "download/v$version/Deadwax-$version-setup") -NoNewline
 Get-ChildItem "Deadwax-$version-*" -Include *.exe, *.zip -Recurse | Get-FileHash | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | ForEach-Object { "$_`n" } | Set-Content SHA256SUMS.txt -NoNewline
 Get-Content SHA256SUMS.txt; Get-ChildItem | Select-Object Name, Length
 Pop-Location

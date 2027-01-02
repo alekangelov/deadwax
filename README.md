@@ -48,6 +48,8 @@ Windows 10 (1809) or 11, 64-bit. Get the installer or the portable zip from [Rel
 
 It isn't signed, so Windows will likely say **"Windows protected your PC"**. Press *More info*, then *Run anyway*. You can check the download against `SHA256SUMS.txt` first.
 
+**Updates:** an installed Deadwax looks for a new version on GitHub a few times a day, and puts it in when you close it. Each one is signed, and anything unsigned is left alone. Turn it off in Settings. The portable one only tells you.
+
 This is an early version, and it has been tested on a single computer. [Tell me what breaks.](https://github.com/alekangelov/deadwax/issues)
 
 ## Connecting Spotify
@@ -64,7 +66,7 @@ Soloist builds run out after 90 days. Deadwax tells you, and picks up the new do
 
 ## Privacy
 
-There is no account, no tracking and no server of mine. Everything is kept in `%LOCALAPPDATA%\Deadwax`, and your Spotify sign-in is encrypted for your Windows user. Your Spotify front page and its covers are kept there too, so that it is there at once; disconnecting deletes them. Deadwax goes online for podcasts, YouTube and Spotify, when you use them, and to look for new episodes of shows you follow.
+There is no account, no tracking and no server of mine. Everything is kept in `%LOCALAPPDATA%\Deadwax`, and your Spotify sign-in is encrypted for your Windows user. Your Spotify front page and its covers are kept there too, so that it is there at once; disconnecting deletes them. Deadwax goes online for podcasts, YouTube and Spotify, when you use them, and to look for new episodes of shows you follow and for a new version of itself.
 
 Uninstalling leaves that folder alone. Delete it if you want everything gone.
 
@@ -76,7 +78,7 @@ You need [Rust](https://rustup.rs) and the Visual Studio C++ build tools.
 cargo run --release
 ```
 
-`release.ps1` makes the installer and the zip, and also needs Python and [Inno Setup 6](https://jrsoftware.org/isinfo.php). Everything is built on my own computer; there is no CI.
+`release.ps1` makes the installer and the zip, and also needs Python, [Inno Setup 6](https://jrsoftware.org/isinfo.php) and a signing key for updates (your own goes with your own `src/release.pub`). Everything is built on my own computer; there is no CI.
 
 Written in Rust, with [Slint](https://slint.dev) for the interface and [Symphonia](https://github.com/pdeljanov/Symphonia) for the sound. YouTube links are worked out with two scripts from [yt-dlp's ejs](https://github.com/yt-dlp/ejs), which save everyone a lot of trouble.
 
